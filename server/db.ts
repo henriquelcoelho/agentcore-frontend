@@ -1,6 +1,37 @@
-import { eq } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { 
+  InsertUser, 
+  users, 
+  agents,
+  agentEndpoints,
+  knowledgeBases,
+  dataSources,
+  gateways,
+  gatewayTargets,
+  mcpServers,
+  a2aServers,
+  agentMemory,
+  credentialProviders,
+  workloadIdentities,
+  awsCredentials,
+  agentSessions,
+  executionLogs,
+  type Agent,
+  type AgentEndpoint,
+  type KnowledgeBase,
+  type DataSource,
+  type Gateway,
+  type GatewayTarget,
+  type McpServer,
+  type A2aServer,
+  type AgentMemory,
+  type CredentialProvider,
+  type WorkloadIdentity,
+  type AwsCredential,
+  type AgentSession,
+  type ExecutionLog,
+} from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +120,169 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// ============================================================================
+// AWS Credentials
+// ============================================================================
+
+export async function getUserAwsCredentials(userId: number): Promise<AwsCredential[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(awsCredentials).where(eq(awsCredentials.userId, userId)).orderBy(desc(awsCredentials.createdAt));
+}
+
+export async function getDefaultAwsCredential(userId: number): Promise<AwsCredential | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(awsCredentials)
+    .where(and(eq(awsCredentials.userId, userId), eq(awsCredentials.isDefault, true)))
+    .limit(1);
+  return result[0];
+}
+
+// ============================================================================
+// Agents
+// ============================================================================
+
+export async function getUserAgents(userId: number): Promise<Agent[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(agents).where(eq(agents.userId, userId)).orderBy(desc(agents.createdAt));
+}
+
+export async function getAgentById(agentId: number, userId: number): Promise<Agent | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.userId, userId)))
+    .limit(1);
+  return result[0];
+}
+
+export async function getAgentEndpoints(agentId: number): Promise<AgentEndpoint[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(agentEndpoints).where(eq(agentEndpoints.agentId, agentId)).orderBy(desc(agentEndpoints.createdAt));
+}
+
+// ============================================================================
+// Knowledge Bases
+// ============================================================================
+
+export async function getUserKnowledgeBases(userId: number): Promise<KnowledgeBase[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(knowledgeBases).where(eq(knowledgeBases.userId, userId)).orderBy(desc(knowledgeBases.createdAt));
+}
+
+export async function getKnowledgeBaseById(kbId: number, userId: number): Promise<KnowledgeBase | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(knowledgeBases)
+    .where(and(eq(knowledgeBases.id, kbId), eq(knowledgeBases.userId, userId)))
+    .limit(1);
+  return result[0];
+}
+
+export async function getKnowledgeBaseDataSources(kbId: number): Promise<DataSource[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(dataSources).where(eq(dataSources.knowledgeBaseId, kbId)).orderBy(desc(dataSources.createdAt));
+}
+
+// ============================================================================
+// Gateways
+// ============================================================================
+
+export async function getUserGateways(userId: number): Promise<Gateway[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(gateways).where(eq(gateways.userId, userId)).orderBy(desc(gateways.createdAt));
+}
+
+export async function getGatewayById(gatewayId: number, userId: number): Promise<Gateway | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(gateways)
+    .where(and(eq(gateways.id, gatewayId), eq(gateways.userId, userId)))
+    .limit(1);
+  return result[0];
+}
+
+export async function getGatewayTargets(gatewayId: number): Promise<GatewayTarget[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(gatewayTargets).where(eq(gatewayTargets.gatewayId, gatewayId)).orderBy(desc(gatewayTargets.createdAt));
+}
+
+// ============================================================================
+// MCP Servers
+// ============================================================================
+
+export async function getUserMcpServers(userId: number): Promise<McpServer[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(mcpServers).where(eq(mcpServers.userId, userId)).orderBy(desc(mcpServers.createdAt));
+}
+
+// ============================================================================
+// A2A Servers
+// ============================================================================
+
+export async function getUserA2aServers(userId: number): Promise<A2aServer[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(a2aServers).where(eq(a2aServers.userId, userId)).orderBy(desc(a2aServers.createdAt));
+}
+
+// ============================================================================
+// Agent Memory
+// ============================================================================
+
+export async function getAgentMemoryConfigs(agentId: number): Promise<AgentMemory[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(agentMemory).where(eq(agentMemory.agentId, agentId)).orderBy(desc(agentMemory.createdAt));
+}
+
+// ============================================================================
+// Credential Providers
+// ============================================================================
+
+export async function getUserCredentialProviders(userId: number): Promise<CredentialProvider[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(credentialProviders).where(eq(credentialProviders.userId, userId)).orderBy(desc(credentialProviders.createdAt));
+}
+
+// ============================================================================
+// Workload Identities
+// ============================================================================
+
+export async function getUserWorkloadIdentities(userId: number): Promise<WorkloadIdentity[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(workloadIdentities).where(eq(workloadIdentities.userId, userId)).orderBy(desc(workloadIdentities.createdAt));
+}
+
+// ============================================================================
+// Agent Sessions
+// ============================================================================
+
+export async function getAgentSessions(agentId: number): Promise<AgentSession[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(agentSessions).where(eq(agentSessions.agentId, agentId)).orderBy(desc(agentSessions.startedAt));
+}
+
+// ============================================================================
+// Execution Logs
+// ============================================================================
+
+export async function getAgentExecutionLogs(agentId: number, limit = 100): Promise<ExecutionLog[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(executionLogs)
+    .where(eq(executionLogs.agentId, agentId))
+    .orderBy(desc(executionLogs.timestamp))
+    .limit(limit);
+}

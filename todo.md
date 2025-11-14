@@ -1,0 +1,101 @@
+# AgentCore Frontend - TODO
+
+## Core Infrastructure
+- [x] Inicializar projeto com template web-db-user
+- [x] Criar schema completo do banco de dados
+- [x] Configurar integração com AWS SDK
+- [x] Criar sistema de gerenciamento de credenciais AWS
+- [x] Implementar routers tRPC (agents, credentials, knowledge, mcp, a2a)
+- [x] Página de gerenciamento de credenciais AWS
+
+## 1. Gerenciamento de Agentes (AgentRuntime)
+- [ ] Página de listagem de agentes
+- [ ] Formulário de criação de agente
+- [ ] Editor de configuração de agente
+- [ ] Visualização de detalhes do agente
+- [ ] Deploy de agente
+- [ ] Gerenciamento de versões de agente
+- [ ] Gerenciamento de endpoints
+- [ ] Teste de invocação de agente
+- [ ] Logs e traces de execução
+
+## 2. Knowledge Bases e RAG
+- [ ] Página de listagem de knowledge bases
+- [ ] Formulário de criação de knowledge base
+- [ ] Gerenciamento de data sources
+- [ ] Upload de arquivos/documentos
+- [ ] Configuração de vector store
+- [ ] Monitoramento de ingestion jobs
+- [ ] Teste de retrieval
+- [ ] Visualização de chunks e embeddings
+
+## 3. Gateway e Ferramentas
+- [ ] Página de listagem de gateways
+- [ ] Formulário de criação de gateway
+- [ ] Gerenciamento de targets (Lambda, OpenAPI, MCP)
+- [ ] Editor de schema OpenAPI
+- [ ] Configuração de autenticação de ferramentas
+- [ ] Teste de invocação de ferramentas
+- [ ] MCP Inspector integrado
+
+## 4. Memory Management
+- [ ] Visualização de memória de curto prazo
+- [ ] Gerenciamento de memória de longo prazo
+- [ ] Configuração de estratégias de memória
+- [ ] Visualização de eventos e insights
+- [ ] Limpeza e gerenciamento de memória
+
+## 5. MCP Servers
+- [ ] Página de cadastro de MCP servers
+- [ ] Formulário de configuração de MCP
+- [ ] Deploy de MCP server
+- [ ] Teste de conexão MCP
+- [ ] Monitoramento de MCP servers
+
+## 6. A2A (Agent-to-Agent)
+- [ ] Configuração de servidor A2A
+- [ ] Importação de agentes externos
+- [ ] Gerenciamento de comunicação entre agentes
+- [ ] Visualização de fluxo multi-agente
+- [ ] Teste de comunicação A2A
+
+## 7. Identity Management
+- [ ] Gerenciamento de provedores OAuth2
+- [ ] Configuração de API Keys
+- [ ] Gerenciamento de workload identities
+- [ ] Configuração de credential providers
+
+## 8. Observability e Monitoramento
+- [ ] Dashboard de métricas
+- [ ] Visualização de logs do CloudWatch
+- [ ] Traces de execução de agentes
+- [ ] Alertas e notificações
+- [ ] Análise de performance
+
+## 9. Multi-Agent Collaboration
+- [ ] Visualização de arquitetura multi-agente
+- [ ] Configuração de supervisor agent
+- [ ] Orquestração de workflows
+- [ ] Monitoramento de colaboração
+
+## 10. Code Interpreter & Browser
+- [ ] Configuração de code interpreter
+- [ ] Gerenciamento de browser customizado
+- [ ] Logs de execução de código
+- [ ] Resultados de navegação web
+
+## UI/UX
+- [ ] Design system e paleta de cores
+- [ ] Layout principal com navegação
+- [ ] Componentes reutilizáveis
+- [ ] Estados de loading e erro
+- [ ] Feedback visual para ações
+- [ ] Responsividade mobile
+- [ ] Dark/Light theme
+
+## Integrações
+- [ ] AWS SDK integration
+- [ ] Boto3 API wrapper
+- [ ] CloudWatch integration
+- [ ] S3 para upload de arquivos
+- [ ] WebSocket para streaming de respostas
