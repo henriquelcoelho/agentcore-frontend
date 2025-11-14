@@ -137,3 +137,22 @@
 - [x] Adicionar tratamento de erros e validações
 - [ ] Testar todas as operações CRUD com AWS real
 - [ ] Implementar cache e otimizações de performance
+
+
+## Sistema de Analytics e Monitoramento (PostgreSQL)
+- [x] Planejar schema completo de analytics
+- [x] Criar tabelas para interações (agent_interactions)
+- [x] Criar tabelas para feedback e NPS (agent_feedback, nps_scores)
+- [x] Criar tabelas para custos (agent_costs, token_usage)
+- [x] Criar tabelas para métricas de performance (agent_metrics)
+- [x] Criar tabelas para logs de erros (agent_errors)
+- [x] Aplicar migrações ao banco de dados
+- [x] Implementar routers tRPC para analytics
+- [x] Criar dashboard de métricas gerais (Analytics.tsx)
+- [ ] Criar página de análise por agente
+- [ ] Criar página de feedback e NPS
+- [ ] Criar página de custos e billing
+- [x] Integrar tracking automático nas invocações
+- [x] Implementar cálculo automático de custos por token
+- [x] Criar serviço analytics-tracker.ts com pricing tables
+- [ ] Criar relatórios exportáveis (CSV, PDF)

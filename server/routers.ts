@@ -7,6 +7,7 @@ import { credentialsRouter } from "./routers/credentials";
 import { knowledgeRouter } from "./routers/knowledge";
 import { mcpRouter } from "./routers/mcp";
 import { a2aRouter } from "./routers/a2a";
+import { analyticsRouter } from "./routers/analytics";
 
 export const appRouter = router({
   system: systemRouter,
@@ -27,6 +28,7 @@ export const appRouter = router({
   knowledge: knowledgeRouter,
   mcp: mcpRouter,
   a2a: a2aRouter,
+  analytics: analyticsRouter,
 });
 
 export type AppRouter = typeof appRouter;

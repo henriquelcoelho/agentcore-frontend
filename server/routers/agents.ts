@@ -10,6 +10,7 @@ import {
 } from "../db";
 import { eq, and } from "drizzle-orm";
 import { callBedrockAgentService, callBedrockRuntimeService } from "../services/python-bridge";
+import { trackInteraction, trackError } from "../services/analytics-tracker";
 import crypto from "crypto";
 
 // Encryption helpers
@@ -419,6 +420,9 @@ export const agentsRouter = router({
       const accessKeyId = decrypt(credential.accessKeyId);
       const secretAccessKey = decrypt(credential.secretAccessKey);
 
+      // Track start time
+      const startTime = Date.now();
+      
       // Call Python service to invoke agent
       const result = await callBedrockRuntimeService(
         'invoke_agent',
@@ -434,12 +438,60 @@ export const agentsRouter = router({
         }
       );
 
+      const latencyMs = Date.now() - startTime;
+
       if (!result.success) {
+        // Track error
+        await trackError({
+          agentId: input.id,
+          userId: ctx.user.id,
+          errorType: "InvocationError",
+          errorMessage: result.error || "Failed to invoke agent",
+          severity: "high",
+          requestPayload: { inputText: input.inputText },
+          responsePayload: result,
+        });
+
+        // Track failed interaction
+        await trackInteraction({
+          agentId: input.id,
+          userId: ctx.user.id,
+          sessionId: input.sessionId,
+          inputText: input.inputText,
+          outputText: "",
+          inputTokens: 0,
+          outputTokens: 0,
+          latencyMs,
+          status: "error",
+          errorMessage: result.error,
+          modelId: agent.modelId || "unknown",
+          framework: agent.framework || undefined,
+        });
+
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: result.error || "Failed to invoke agent",
         });
       }
+
+      // Estimate tokens (rough approximation: 1 token ≈ 4 characters)
+      const inputTokens = Math.ceil(input.inputText.length / 4);
+      const outputTokens = Math.ceil((result.data.output || "").length / 4);
+
+      // Track successful interaction
+      await trackInteraction({
+        agentId: input.id,
+        userId: ctx.user.id,
+        sessionId: result.data.sessionId || input.sessionId,
+        inputText: input.inputText,
+        outputText: result.data.output || "",
+        inputTokens,
+        outputTokens,
+        latencyMs,
+        status: "success",
+        modelId: agent.modelId || "unknown",
+        framework: agent.framework || undefined,
+      });
 
       return result.data;
     }),

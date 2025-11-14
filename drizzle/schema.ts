@@ -293,3 +293,164 @@ export const executionLogs = mysqlTable("execution_logs", {
 
 export type ExecutionLog = typeof executionLogs.$inferSelect;
 export type InsertExecutionLog = typeof executionLogs.$inferInsert;
+
+/**
+ * ============================================
+ * ANALYTICS AND MONITORING TABLES
+ * ============================================
+ */
+
+/**
+ * Agent Interactions - All agent invocations and interactions
+ */
+export const agentInteractions = mysqlTable("agent_interactions", {
+  id: int("id").autoincrement().primaryKey(),
+  agentId: int("agentId").notNull(),
+  userId: int("userId").notNull(),
+  sessionId: varchar("sessionId", { length: 255 }),
+  inputText: text("inputText"),
+  outputText: text("outputText"),
+  inputTokens: int("inputTokens").default(0),
+  outputTokens: int("outputTokens").default(0),
+  totalTokens: int("totalTokens").default(0),
+  latencyMs: int("latencyMs"), // Latency in milliseconds
+  status: mysqlEnum("status", ["success", "error", "timeout"]).default("success").notNull(),
+  errorMessage: text("errorMessage"),
+  modelId: varchar("modelId", { length: 255 }),
+  framework: varchar("framework", { length: 100 }),
+  metadata: json("metadata"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type AgentInteraction = typeof agentInteractions.$inferSelect;
+export type InsertAgentInteraction = typeof agentInteractions.$inferInsert;
+
+/**
+ * Agent Feedback - User feedback on interactions
+ */
+export const agentFeedback = mysqlTable("agent_feedback", {
+  id: int("id").autoincrement().primaryKey(),
+  interactionId: int("interactionId").notNull(),
+  agentId: int("agentId").notNull(),
+  userId: int("userId").notNull(),
+  rating: int("rating").notNull(), // 1-5 stars
+  feedbackType: mysqlEnum("feedbackType", ["helpful", "not_helpful", "incorrect", "offensive", "other"]),
+  comment: text("comment"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type AgentFeedback = typeof agentFeedback.$inferSelect;
+export type InsertAgentFeedback = typeof agentFeedback.$inferInsert;
+
+/**
+ * NPS Scores - Net Promoter Score tracking
+ */
+export const npsScores = mysqlTable("nps_scores", {
+  id: int("id").autoincrement().primaryKey(),
+  agentId: int("agentId").notNull(),
+  userId: int("userId").notNull(),
+  score: int("score").notNull(), // 0-10
+  category: mysqlEnum("category", ["detractor", "passive", "promoter"]).notNull(),
+  comment: text("comment"),
+  context: varchar("context", { length: 255 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type NpsScore = typeof npsScores.$inferSelect;
+export type InsertNpsScore = typeof npsScores.$inferInsert;
+
+/**
+ * Agent Costs - Cost tracking per agent and interaction
+ */
+export const agentCosts = mysqlTable("agent_costs", {
+  id: int("id").autoincrement().primaryKey(),
+  agentId: int("agentId").notNull(),
+  interactionId: int("interactionId"),
+  userId: int("userId").notNull(),
+  costType: mysqlEnum("costType", ["inference", "storage", "retrieval", "embedding", "other"]).notNull(),
+  inputTokens: int("inputTokens").default(0),
+  outputTokens: int("outputTokens").default(0),
+  totalTokens: int("totalTokens").default(0),
+  inputCostUsd: int("inputCostUsd").default(0), // Stored as microdollars (1/1000000 USD)
+  outputCostUsd: int("outputCostUsd").default(0),
+  totalCostUsd: int("totalCostUsd").default(0),
+  modelId: varchar("modelId", { length: 255 }),
+  pricingTier: varchar("pricingTier", { length: 100 }),
+  metadata: json("metadata"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type AgentCost = typeof agentCosts.$inferSelect;
+export type InsertAgentCost = typeof agentCosts.$inferInsert;
+
+/**
+ * Agent Metrics - Aggregated performance metrics
+ */
+export const agentMetrics = mysqlTable("agent_metrics", {
+  id: int("id").autoincrement().primaryKey(),
+  agentId: int("agentId").notNull(),
+  periodStart: timestamp("periodStart").notNull(),
+  periodEnd: timestamp("periodEnd").notNull(),
+  periodType: mysqlEnum("periodType", ["hourly", "daily", "weekly", "monthly"]).notNull(),
+  totalInteractions: int("totalInteractions").default(0),
+  successfulInteractions: int("successfulInteractions").default(0),
+  failedInteractions: int("failedInteractions").default(0),
+  avgLatencyMs: int("avgLatencyMs").default(0),
+  p50LatencyMs: int("p50LatencyMs").default(0),
+  p95LatencyMs: int("p95LatencyMs").default(0),
+  p99LatencyMs: int("p99LatencyMs").default(0),
+  totalTokens: int("totalTokens").default(0),
+  totalCostUsd: int("totalCostUsd").default(0), // Stored as microdollars
+  avgRating: int("avgRating").default(0), // Stored as rating * 100
+  npsScore: int("npsScore").default(0), // Stored as NPS * 100
+  uniqueUsers: int("uniqueUsers").default(0),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type AgentMetric = typeof agentMetrics.$inferSelect;
+export type InsertAgentMetric = typeof agentMetrics.$inferInsert;
+
+/**
+ * Agent Errors - Detailed error tracking
+ */
+export const agentErrors = mysqlTable("agent_errors", {
+  id: int("id").autoincrement().primaryKey(),
+  agentId: int("agentId").notNull(),
+  interactionId: int("interactionId"),
+  userId: int("userId").notNull(),
+  errorType: varchar("errorType", { length: 255 }),
+  errorCode: varchar("errorCode", { length: 100 }),
+  errorMessage: text("errorMessage"),
+  stackTrace: text("stackTrace"),
+  requestPayload: json("requestPayload"),
+  responsePayload: json("responsePayload"),
+  severity: mysqlEnum("severity", ["low", "medium", "high", "critical"]).default("medium").notNull(),
+  resolved: boolean("resolved").default(false).notNull(),
+  resolutionNotes: text("resolutionNotes"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  resolvedAt: timestamp("resolvedAt"),
+});
+
+export type AgentError = typeof agentErrors.$inferSelect;
+export type InsertAgentError = typeof agentErrors.$inferInsert;
+
+/**
+ * Token Usage - Detailed token consumption tracking
+ */
+export const tokenUsage = mysqlTable("token_usage", {
+  id: int("id").autoincrement().primaryKey(),
+  agentId: int("agentId").notNull(),
+  interactionId: int("interactionId").notNull(),
+  userId: int("userId").notNull(),
+  modelId: varchar("modelId", { length: 255 }).notNull(),
+  operationType: mysqlEnum("operationType", ["chat", "embedding", "retrieval", "generation"]).notNull(),
+  inputTokens: int("inputTokens").default(0),
+  outputTokens: int("outputTokens").default(0),
+  totalTokens: int("totalTokens").default(0),
+  cachedTokens: int("cachedTokens").default(0),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type TokenUsage = typeof tokenUsage.$inferSelect;
+export type InsertTokenUsage = typeof tokenUsage.$inferInsert;

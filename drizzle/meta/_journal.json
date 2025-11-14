@@ -15,6 +15,13 @@
       "when": 1763129188592,
       "tag": "0001_tan_havok",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1763163726899,
+      "tag": "0002_chilly_tomorrow_man",
+      "breakpoints": true
     }
   ]
 }

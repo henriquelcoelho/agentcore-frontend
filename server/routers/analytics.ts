@@ -1,0 +1,411 @@
+import { z } from "zod";
+import { protectedProcedure, router } from "../_core/trpc";
+import { TRPCError } from "@trpc/server";
+import { getDb } from "../db";
+import {
+  agentInteractions,
+  agentFeedback,
+  npsScores,
+  agentCosts,
+  agentMetrics,
+  agentErrors,
+  tokenUsage,
+  type InsertAgentInteraction,
+  type InsertAgentFeedback,
+  type InsertNpsScore,
+  type InsertAgentCost,
+  type InsertAgentError,
+  type InsertTokenUsage,
+} from "../../drizzle/schema";
+import { eq, and, gte, lte, desc, sql, count } from "drizzle-orm";
+
+export const analyticsRouter = router({
+  /**
+   * Get dashboard overview metrics
+   */
+  getDashboard: protectedProcedure
+    .input(
+      z.object({
+        period: z.enum(["today", "week", "month", "all"]).default("week"),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      // Calculate date range
+      const now = new Date();
+      let startDate = new Date();
+      
+      switch (input.period) {
+        case "today":
+          startDate.setHours(0, 0, 0, 0);
+          break;
+        case "week":
+          startDate.setDate(now.getDate() - 7);
+          break;
+        case "month":
+          startDate.setMonth(now.getMonth() - 1);
+          break;
+        case "all":
+          startDate = new Date(0);
+          break;
+      }
+
+      // Total interactions
+      const totalInteractionsResult = await db
+        .select({ count: count() })
+        .from(agentInteractions)
+        .where(
+          and(
+            eq(agentInteractions.userId, ctx.user.id),
+            gte(agentInteractions.createdAt, startDate)
+          )
+        );
+
+      const totalInteractions = totalInteractionsResult[0]?.count || 0;
+
+      // Success rate
+      const successfulResult = await db
+        .select({ count: count() })
+        .from(agentInteractions)
+        .where(
+          and(
+            eq(agentInteractions.userId, ctx.user.id),
+            eq(agentInteractions.status, "success"),
+            gte(agentInteractions.createdAt, startDate)
+          )
+        );
+
+      const successfulInteractions = successfulResult[0]?.count || 0;
+      const successRate = totalInteractions > 0 
+        ? (successfulInteractions / totalInteractions) * 100 
+        : 0;
+
+      // Total cost
+      const totalCostResult = await db
+        .select({ sum: sql<number>`SUM(${agentCosts.totalCostUsd})` })
+        .from(agentCosts)
+        .where(
+          and(
+            eq(agentCosts.userId, ctx.user.id),
+            gte(agentCosts.createdAt, startDate)
+          )
+        );
+
+      const totalCostMicrodollars = totalCostResult[0]?.sum || 0;
+      const totalCostUsd = totalCostMicrodollars / 1000000;
+
+      // Average latency
+      const avgLatencyResult = await db
+        .select({ avg: sql<number>`AVG(${agentInteractions.latencyMs})` })
+        .from(agentInteractions)
+        .where(
+          and(
+            eq(agentInteractions.userId, ctx.user.id),
+            gte(agentInteractions.createdAt, startDate)
+          )
+        );
+
+      const avgLatency = avgLatencyResult[0]?.avg || 0;
+
+      // Average NPS
+      const npsResult = await db
+        .select({
+          promoters: sql<number>`SUM(CASE WHEN ${npsScores.category} = 'promoter' THEN 1 ELSE 0 END)`,
+          detractors: sql<number>`SUM(CASE WHEN ${npsScores.category} = 'detractor' THEN 1 ELSE 0 END)`,
+          total: count(),
+        })
+        .from(npsScores)
+        .where(
+          and(
+            eq(npsScores.userId, ctx.user.id),
+            gte(npsScores.createdAt, startDate)
+          )
+        );
+
+      const npsData = npsResult[0];
+      const npsScore = npsData && npsData.total > 0
+        ? ((npsData.promoters - npsData.detractors) / npsData.total) * 100
+        : 0;
+
+      // Total tokens
+      const totalTokensResult = await db
+        .select({ sum: sql<number>`SUM(${agentInteractions.totalTokens})` })
+        .from(agentInteractions)
+        .where(
+          and(
+            eq(agentInteractions.userId, ctx.user.id),
+            gte(agentInteractions.createdAt, startDate)
+          )
+        );
+
+      const totalTokens = totalTokensResult[0]?.sum || 0;
+
+      return {
+        totalInteractions,
+        successRate: Math.round(successRate * 100) / 100,
+        totalCostUsd: Math.round(totalCostUsd * 100) / 100,
+        avgLatencyMs: Math.round(avgLatency),
+        npsScore: Math.round(npsScore * 100) / 100,
+        totalTokens,
+      };
+    }),
+
+  /**
+   * Get interactions for a specific agent
+   */
+  getAgentInteractions: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number(),
+        limit: z.number().default(50),
+        offset: z.number().default(0),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const interactions = await db
+        .select()
+        .from(agentInteractions)
+        .where(
+          and(
+            eq(agentInteractions.agentId, input.agentId),
+            eq(agentInteractions.userId, ctx.user.id)
+          )
+        )
+        .orderBy(desc(agentInteractions.createdAt))
+        .limit(input.limit)
+        .offset(input.offset);
+
+      return interactions;
+    }),
+
+  /**
+   * Submit feedback for an interaction
+   */
+  submitFeedback: protectedProcedure
+    .input(
+      z.object({
+        interactionId: z.number(),
+        agentId: z.number(),
+        rating: z.number().min(1).max(5),
+        feedbackType: z.enum(["helpful", "not_helpful", "incorrect", "offensive", "other"]).optional(),
+        comment: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const feedback: InsertAgentFeedback = {
+        interactionId: input.interactionId,
+        agentId: input.agentId,
+        userId: ctx.user.id,
+        rating: input.rating,
+        feedbackType: input.feedbackType,
+        comment: input.comment,
+      };
+
+      await db.insert(agentFeedback).values(feedback);
+
+      return { success: true };
+    }),
+
+  /**
+   * Submit NPS score
+   */
+  submitNPS: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number(),
+        score: z.number().min(0).max(10),
+        comment: z.string().optional(),
+        context: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      // Calculate category
+      let category: "detractor" | "passive" | "promoter";
+      if (input.score <= 6) {
+        category = "detractor";
+      } else if (input.score <= 8) {
+        category = "passive";
+      } else {
+        category = "promoter";
+      }
+
+      const nps: InsertNpsScore = {
+        agentId: input.agentId,
+        userId: ctx.user.id,
+        score: input.score,
+        category,
+        comment: input.comment,
+        context: input.context,
+      };
+
+      await db.insert(npsScores).values(nps);
+
+      return { success: true, category };
+    }),
+
+  /**
+   * Get cost breakdown by agent
+   */
+  getCostsByAgent: protectedProcedure
+    .input(
+      z.object({
+        period: z.enum(["today", "week", "month", "all"]).default("week"),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const now = new Date();
+      let startDate = new Date();
+      
+      switch (input.period) {
+        case "today":
+          startDate.setHours(0, 0, 0, 0);
+          break;
+        case "week":
+          startDate.setDate(now.getDate() - 7);
+          break;
+        case "month":
+          startDate.setMonth(now.getMonth() - 1);
+          break;
+        case "all":
+          startDate = new Date(0);
+          break;
+      }
+
+      const costs = await db
+        .select({
+          agentId: agentCosts.agentId,
+          totalCost: sql<number>`SUM(${agentCosts.totalCostUsd})`,
+          totalTokens: sql<number>`SUM(${agentCosts.totalTokens})`,
+          interactions: count(),
+        })
+        .from(agentCosts)
+        .where(
+          and(
+            eq(agentCosts.userId, ctx.user.id),
+            gte(agentCosts.createdAt, startDate)
+          )
+        )
+        .groupBy(agentCosts.agentId);
+
+      return costs.map(cost => ({
+        agentId: cost.agentId,
+        totalCostUsd: (cost.totalCost || 0) / 1000000,
+        totalTokens: cost.totalTokens || 0,
+        interactions: cost.interactions,
+      }));
+    }),
+
+  /**
+   * Get errors for an agent
+   */
+  getAgentErrors: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number(),
+        limit: z.number().default(20),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const errors = await db
+        .select()
+        .from(agentErrors)
+        .where(
+          and(
+            eq(agentErrors.agentId, input.agentId),
+            eq(agentErrors.userId, ctx.user.id)
+          )
+        )
+        .orderBy(desc(agentErrors.createdAt))
+        .limit(input.limit);
+
+      return errors;
+    }),
+
+  /**
+   * Get performance metrics over time
+   */
+  getPerformanceMetrics: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number().optional(),
+        periodType: z.enum(["hourly", "daily", "weekly", "monthly"]).default("daily"),
+        limit: z.number().default(30),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const conditions = [eq(agentMetrics.periodType, input.periodType)];
+      
+      if (input.agentId) {
+        conditions.push(eq(agentMetrics.agentId, input.agentId));
+      }
+
+      const metrics = await db
+        .select()
+        .from(agentMetrics)
+        .where(and(...conditions))
+        .orderBy(desc(agentMetrics.periodStart))
+        .limit(input.limit);
+
+      return metrics.map(metric => ({
+        ...metric,
+        totalCostUsd: (metric.totalCostUsd || 0) / 1000000,
+        avgRating: (metric.avgRating || 0) / 100,
+        npsScore: (metric.npsScore || 0) / 100,
+      }));
+    }),
+});

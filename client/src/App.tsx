@@ -8,6 +8,7 @@ import Home from "./pages/Home";
 import Agents from "./pages/Agents";
 import AgentForm from "./pages/AgentForm";
 import AgentTest from "./pages/AgentTest";
+import Analytics from "./pages/Analytics";
 import KnowledgeBases from "./pages/KnowledgeBases";
 import KnowledgeBaseForm from "./pages/KnowledgeBaseForm";
 import MCPServers from "./pages/MCPServers";
@@ -27,6 +28,7 @@ function Router() {
       <Route path="/knowledge/:id" component={KnowledgeBaseForm} />
       <Route path="/mcp" component={MCPServers} />
       <Route path="/a2a" component={A2AServers} />
+      <Route path="/analytics" component={Analytics} />
       <Route path="/credentials" component={Credentials} />
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
