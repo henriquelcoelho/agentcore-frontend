@@ -2,25 +2,34 @@ import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "../db";
-import { agents, agentEndpoints, type InsertAgent, type InsertAgentEndpoint } from "../../drizzle/schema";
+import { agents, agentEndpoints, awsCredentials, type InsertAgent } from "../../drizzle/schema";
 import { 
   getUserAgents, 
   getAgentById, 
   getAgentEndpoints,
-  getDefaultAwsCredential,
 } from "../db";
-import {
-  createAgent as awsCreateAgent,
-  getAgent as awsGetAgent,
-  listAgents as awsListAgents,
-  deleteAgent as awsDeleteAgent,
-  handleAwsError,
-  type AwsCredentials,
-} from "../services/aws-agentcore";
+import { eq, and } from "drizzle-orm";
+import { callBedrockAgentService, callBedrockRuntimeService } from "../services/python-bridge";
+import crypto from "crypto";
+
+// Encryption helpers
+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'default-encryption-key-change-in-production';
+const ALGORITHM = 'aes-256-cbc';
+
+function decrypt(encrypted: string): string {
+  const parts = encrypted.split(':');
+  const iv = Buffer.from(parts.shift()!, 'hex');
+  const encryptedText = Buffer.from(parts.join(':'), 'hex');
+  const key = crypto.scryptSync(ENCRYPTION_KEY, 'salt', 32);
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+  let decrypted = decipher.update(encryptedText);
+  decrypted = Buffer.concat([decrypted, decipher.final()]);
+  return decrypted.toString();
+}
 
 export const agentsRouter = router({
   /**
-   * List all agents for the current user
+   * List all agents for the current user (from local DB)
    */
   list: protectedProcedure.query(async ({ ctx }) => {
     return getUserAgents(ctx.user.id);
@@ -59,7 +68,7 @@ export const agentsRouter = router({
     }),
 
   /**
-   * Create a new agent
+   * Create a new agent in AWS Bedrock
    */
   create: protectedProcedure
     .input(
@@ -69,8 +78,8 @@ export const agentsRouter = router({
         modelId: z.string(),
         instructions: z.string().optional(),
         framework: z.enum(["strands", "langgraph", "crewai", "openai", "autogen", "custom"]).optional(),
-        protocol: z.enum(["http", "mcp", "a2a"]).default("http"),
-        credentialId: z.number().optional(),
+        credentialId: z.number(),
+        roleArn: z.string().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -83,82 +92,81 @@ export const agentsRouter = router({
       }
 
       // Get AWS credentials
-      let credential;
-      if (input.credentialId) {
-        const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-        const { and, eq } = await import("drizzle-orm");
-        const result = await db.select().from(awsCreds)
-          .where(and(eq(awsCreds.id, input.credentialId), eq(awsCreds.userId, ctx.user.id)))
-          .limit(1);
-        credential = result[0];
-      } else {
-        credential = await getDefaultAwsCredential(ctx.user.id);
-      }
-
+      const credResult = await db.select().from(awsCredentials)
+        .where(and(eq(awsCredentials.id, input.credentialId), eq(awsCredentials.userId, ctx.user.id)))
+        .limit(1);
+      
+      const credential = credResult[0];
       if (!credential) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "No AWS credentials found. Please add AWS credentials first.",
+          message: "AWS credentials not found",
         });
       }
 
-      try {
-        // Create agent in AWS
-        const awsAgent = await awsCreateAgent(
-          {
-            accessKeyId: credential.accessKeyId,
-            secretAccessKey: credential.secretAccessKey,
-            region: credential.region,
-          },
-          {
-            agentName: input.name,
-            description: input.description,
-            foundationModel: input.modelId,
-            instruction: input.instructions,
-          }
-        );
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
 
-        // Save to database
-        const newAgent: InsertAgent = {
-          userId: ctx.user.id,
-          credentialId: credential.id,
-          agentRuntimeArn: awsAgent?.agentArn,
-          agentRuntimeId: awsAgent?.agentId,
+      // Call Python service to create agent in AWS
+      const result = await callBedrockAgentService(
+        'create_agent',
+        {
           name: input.name,
           description: input.description,
           modelId: input.modelId,
           instructions: input.instructions,
-          framework: input.framework,
-          protocol: input.protocol,
-          status: awsAgent?.agentStatus === "CREATING" ? "creating" : "active",
-        };
+          roleArn: input.roleArn || '',
+        },
+        {
+          accessKeyId,
+          secretAccessKey,
+          region: credential.region,
+        }
+      );
 
-        const result = await db.insert(agents).values(newAgent);
-        const agentId = Number((result as any).insertId);
-
-        return {
-          id: agentId,
-          ...newAgent,
-        };
-      } catch (error: any) {
+      if (!result.success) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
-          message: handleAwsError(error),
+          message: result.error || "Failed to create agent in AWS",
         });
       }
+
+      // Save agent reference in local database
+      const newAgent: InsertAgent = {
+        userId: ctx.user.id,
+        credentialId: input.credentialId,
+        name: input.name,
+        agentRuntimeId: result.data.agentId,
+        agentRuntimeArn: result.data.agentArn,
+        modelId: input.modelId,
+        description: input.description,
+        instructions: input.instructions,
+        framework: input.framework || 'custom',
+        status: result.data.agentStatus === 'CREATING' ? 'creating' : result.data.agentStatus === 'DELETING' ? 'deleting' : result.data.agentStatus === 'FAILED' ? 'failed' : 'active',
+      };
+
+      const insertResult = await db.insert(agents).values(newAgent);
+      const agentId = Number((insertResult as any).insertId);
+
+      return {
+        id: agentId,
+        ...newAgent,
+        ...result.data,
+      };
     }),
 
   /**
-   * Update an existing agent
+   * Update agent configuration
    */
   update: protectedProcedure
     .input(
       z.object({
         id: z.number(),
-        name: z.string().min(1).optional(),
+        name: z.string().optional(),
         description: z.string().optional(),
         instructions: z.string().optional(),
-        status: z.enum(["creating", "active", "failed", "deleting"]).optional(),
+        modelId: z.string().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -170,6 +178,7 @@ export const agentsRouter = router({
         });
       }
 
+      // Get agent and verify ownership
       const agent = await getAgentById(input.id, ctx.user.id);
       if (!agent) {
         throw new TRPCError({
@@ -178,22 +187,62 @@ export const agentsRouter = router({
         });
       }
 
+      // Get credentials
+      const credResult = await db.select().from(awsCredentials)
+        .where(eq(awsCredentials.id, agent.credentialId))
+        .limit(1);
+      
+      const credential = credResult[0];
+      if (!credential) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "AWS credentials not found",
+        });
+      }
+
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
+
+      // Call Python service to update agent in AWS
+      const result = await callBedrockAgentService(
+        'update_agent',
+        {
+          agentId: agent.agentRuntimeId,
+          name: input.name || agent.name,
+          description: input.description,
+          instructions: input.instructions,
+          modelId: input.modelId,
+        },
+        {
+          accessKeyId,
+          secretAccessKey,
+          region: credential.region,
+        }
+      );
+
+      if (!result.success) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: result.error || "Failed to update agent in AWS",
+        });
+      }
+
+      // Update local database
       const updateData: Partial<InsertAgent> = {};
-      if (input.name !== undefined) updateData.name = input.name;
+      if (input.name) updateData.name = input.name;
       if (input.description !== undefined) updateData.description = input.description;
       if (input.instructions !== undefined) updateData.instructions = input.instructions;
-      if (input.status !== undefined) updateData.status = input.status;
+      if (input.modelId) updateData.modelId = input.modelId;
+      if (result.data.agentStatus) updateData.status = result.data.agentStatus;
 
-      const { eq } = await import("drizzle-orm");
-      await db.update(agents)
-        .set(updateData)
-        .where(eq(agents.id, input.id));
+      await db.update(agents).set(updateData).where(eq(agents.id, input.id));
 
       return { success: true };
     }),
 
   /**
-   * Delete an agent
+   * Delete agent
    */
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
@@ -206,6 +255,7 @@ export const agentsRouter = router({
         });
       }
 
+      // Get agent and verify ownership
       const agent = await getAgentById(input.id, ctx.user.id);
       if (!agent) {
         throw new TRPCError({
@@ -214,52 +264,48 @@ export const agentsRouter = router({
         });
       }
 
-      // Get AWS credentials
-      const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-      const { eq } = await import("drizzle-orm");
-      const credResult = await db.select().from(awsCreds)
-        .where(eq(awsCreds.id, agent.credentialId))
+      // Get credentials
+      const credResult = await db.select().from(awsCredentials)
+        .where(eq(awsCredentials.id, agent.credentialId))
         .limit(1);
+      
       const credential = credResult[0];
+      if (credential) {
+        // Decrypt credentials
+        const accessKeyId = decrypt(credential.accessKeyId);
+        const secretAccessKey = decrypt(credential.secretAccessKey);
 
-      if (!credential) {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "AWS credentials not found",
-        });
-      }
+        // Call Python service to delete agent in AWS
+        const result = await callBedrockAgentService(
+          'delete_agent',
+          {
+            agentId: agent.agentRuntimeId,
+            skipResourceInUseCheck: false,
+          },
+          {
+            accessKeyId,
+            secretAccessKey,
+            region: credential.region,
+          }
+        );
 
-      try {
-        // Delete from AWS if agentRuntimeId exists
-        if (agent.agentRuntimeId) {
-          await awsDeleteAgent(
-            {
-              accessKeyId: credential.accessKeyId,
-              secretAccessKey: credential.secretAccessKey,
-              region: credential.region,
-            },
-            agent.agentRuntimeId
-          );
+        if (!result.success) {
+          console.error('Failed to delete agent in AWS:', result.error);
+          // Continue to delete from local DB even if AWS deletion fails
         }
-
-        // Delete from database
-        const { eq: eqDel } = await import("drizzle-orm");
-        await db.delete(agents).where(eqDel(agents.id, input.id));
-
-        return { success: true };
-      } catch (error: any) {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: handleAwsError(error),
-        });
       }
+
+      // Delete from local database
+      await db.delete(agents).where(eq(agents.id, input.id));
+
+      return { success: true };
     }),
 
   /**
-   * Sync agents from AWS
+   * Sync agents from AWS to local database
    */
-  syncFromAws: protectedProcedure
-    .input(z.object({ credentialId: z.number().optional() }))
+  sync: protectedProcedure
+    .input(z.object({ credentialId: z.number() }))
     .mutation(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) {
@@ -269,62 +315,132 @@ export const agentsRouter = router({
         });
       }
 
-      // Get AWS credentials
-      let credential;
-      if (input.credentialId) {
-        const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-        const { and, eq } = await import("drizzle-orm");
-        const result = await db.select().from(awsCreds)
-          .where(and(eq(awsCreds.id, input.credentialId), eq(awsCreds.userId, ctx.user.id)))
-          .limit(1);
-        credential = result[0];
-      } else {
-        credential = await getDefaultAwsCredential(ctx.user.id);
-      }
-
+      // Get credentials
+      const credResult = await db.select().from(awsCredentials)
+        .where(and(eq(awsCredentials.id, input.credentialId), eq(awsCredentials.userId, ctx.user.id)))
+        .limit(1);
+      
+      const credential = credResult[0];
       if (!credential) {
         throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "No AWS credentials found",
+          code: "NOT_FOUND",
+          message: "AWS credentials not found",
         });
       }
 
-      try {
-        const awsAgents = await awsListAgents({
-          accessKeyId: credential.accessKeyId,
-          secretAccessKey: credential.secretAccessKey,
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
+
+      // Call Python service to list agents from AWS
+      const result = await callBedrockAgentService(
+        'list_agents',
+        { limit: 100 },
+        {
+          accessKeyId,
+          secretAccessKey,
           region: credential.region,
-        });
-
-        let syncedCount = 0;
-
-        for (const awsAgent of awsAgents) {
-          // Check if agent already exists
-          const { and, eq } = await import("drizzle-orm");
-          const existingResult = await db.select().from(agents)
-            .where(and(eq(agents.userId, ctx.user.id), eq(agents.agentRuntimeId, awsAgent.agentId!)))
-            .limit(1);
-          const existing = existingResult[0];
-
-          if (!existing) {
-            // Create new agent record
-            await db.insert(agents).values({
-              userId: ctx.user.id,
-              credentialId: credential.id,
-              agentRuntimeId: awsAgent.agentId,
-              name: awsAgent.agentName || "Unnamed Agent",
-              status: awsAgent.agentStatus === "PREPARED" ? "active" : "creating",
-            });
-            syncedCount++;
-          }
         }
+      );
 
-        return { success: true, syncedCount };
-      } catch (error: any) {
+      if (!result.success) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
-          message: handleAwsError(error),
+          message: result.error || "Failed to sync agents from AWS",
         });
       }
+
+      // Sync agents to local database
+      let syncedCount = 0;
+      for (const awsAgent of result.data.agents) {
+        await db.insert(agents).values({
+          userId: ctx.user.id,
+          credentialId: input.credentialId,
+          name: awsAgent.agentName,
+          agentRuntimeId: awsAgent.agentId,
+          status: awsAgent.agentStatus === 'CREATING' ? 'creating' : awsAgent.agentStatus === 'DELETING' ? 'deleting' : awsAgent.agentStatus === 'FAILED' ? 'failed' : 'active',
+          description: awsAgent.description,
+        }).onDuplicateKeyUpdate({
+          set: {
+            name: awsAgent.agentName,
+            status: awsAgent.agentStatus,
+            description: awsAgent.description,
+          },
+        });
+        syncedCount++;
+      }
+
+      return { success: true, count: syncedCount };
+    }),
+
+  /**
+   * Invoke agent with input text
+   */
+  invoke: protectedProcedure
+    .input(
+      z.object({
+        id: z.number(),
+        inputText: z.string(),
+        sessionId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      // Get agent and verify ownership
+      const agent = await getAgentById(input.id, ctx.user.id);
+      if (!agent) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Agent not found",
+        });
+      }
+
+      // Get credentials
+      const credResult = await db.select().from(awsCredentials)
+        .where(eq(awsCredentials.id, agent.credentialId))
+        .limit(1);
+      
+      const credential = credResult[0];
+      if (!credential) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "AWS credentials not found",
+        });
+      }
+
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
+
+      // Call Python service to invoke agent
+      const result = await callBedrockRuntimeService(
+        'invoke_agent',
+        {
+          agentId: agent.agentRuntimeId,
+          inputText: input.inputText,
+          sessionId: input.sessionId || `session-${Date.now()}`,
+        },
+        {
+          accessKeyId,
+          secretAccessKey,
+          region: credential.region,
+        }
+      );
+
+      if (!result.success) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: result.error || "Failed to invoke agent",
+        });
+      }
+
+      return result.data;
     }),
 });

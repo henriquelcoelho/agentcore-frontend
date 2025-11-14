@@ -21,6 +21,7 @@ export default function AgentForm() {
     modelId: string;
     instructions: string;
     temperature: number;
+    credentialId: number;
   }>({
     name: "",
     description: "",
@@ -28,6 +29,7 @@ export default function AgentForm() {
     modelId: "anthropic.claude-3-5-sonnet-20241022-v2:0",
     instructions: "",
     temperature: 0.7,
+    credentialId: 1,
   });
 
   const createMutation = trpc.agents.create.useMutation({

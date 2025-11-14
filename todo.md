@@ -125,3 +125,15 @@
 - [ ] Página de upload e gerenciamento de documentos
 - [ ] Página de teste de RAG (Retrieve & Generate)
 - [ ] Adicionar visualização de logs e histórico
+
+
+## Integração Backend Python com AWS AgentCore
+- [x] Analisar APIs do Boto3 para Bedrock AgentCore
+- [x] Criar serviço Python para gerenciamento de Agentes
+- [x] Criar serviço Python para Knowledge Bases e RAG
+- [x] Criar serviço Python para Runtime (invoke, retrieve, memory)
+- [x] Implementar bridge Node.js ↔ Python via child_process
+- [x] Integrar serviços Python nos routers tRPC existentes
+- [x] Adicionar tratamento de erros e validações
+- [ ] Testar todas as operações CRUD com AWS real
+- [ ] Implementar cache e otimizações de performance
