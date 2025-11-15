@@ -269,3 +269,25 @@
 - [ ] Adicionar badges e conquistas
 - [ ] Criar ranking de agentes mais usados
 - [ ] Implementar sugestões personalizadas de criação de agentes
+
+
+## Análise Completa para Testes Reais
+- [x] Verificar integração Python/Boto3 com AWS SDK (boto3 1.40.51 instalado)
+- [x] Validar routers tRPC e chamadas ao python-bridge
+- [x] Verificar fluxo de credenciais (criptografia/descriptografia)
+- [x] Implementar validação de credenciais AWS (teste de conexão)
+- [x] Adicionar função test_credentials em config.py
+- [x] Atualizar endpoint credentials.test para usar Python
+- [x] Botão "Testar" já existe na página de credenciais
+- [ ] Testar criação real de agentes via AWS API
+- [ ] Testar criação real de Knowledge Bases via AWS API
+- [ ] Verificar upload de documentos para S3
+- [ ] Validar ingestion jobs e indexação
+- [ ] Testar invoke de agentes com streaming
+- [ ] Verificar salvamento de histórico de conversações
+- [ ] Testar retrieve e retrieveAndGenerate (RAG)
+- [ ] Validar tracking de analytics e custos
+- [ ] Verificar sistema de alertas de budget
+- [ ] Testar todas as páginas do frontend
+- [ ] Adicionar tratamento de erros em todas as operações
+- [ ] Criar logs detalhados para debugging

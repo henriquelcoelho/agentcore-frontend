@@ -230,21 +230,38 @@ export const credentialsRouter = router({
       }
 
       try {
-        // Test by listing agents
-        const { listAgents } = await import("../services/aws-agentcore");
+        // Test credentials using Python STS GetCallerIdentity
+        const { callPythonService } = await import("../services/python-bridge");
         const decryptedSecret = decrypt(cred[0].secretAccessKey);
 
-        await listAgents({
-          accessKeyId: cred[0].accessKeyId,
-          secretAccessKey: decryptedSecret,
-          region: cred[0].region,
+        const result = await callPythonService({
+          service: "config",
+          method: "test_credentials",
+          params: {},
+          credentials: {
+            accessKeyId: cred[0].accessKeyId,
+            secretAccessKey: decryptedSecret,
+            region: cred[0].region,
+          },
         });
 
-        return { success: true, message: "Credentials are valid" };
+        if (result.success && result.data) {
+          return {
+            success: true,
+            message: "Credenciais v\u00e1lidas",
+            accountId: result.data.accountId,
+            arn: result.data.arn,
+          };
+        } else {
+          return {
+            success: false,
+            message: result.error || "Falha ao validar credenciais",
+          };
+        }
       } catch (error: any) {
         return {
           success: false,
-          message: error.message || "Failed to validate credentials",
+          message: error.message || "Erro ao testar credenciais",
         };
       }
     }),

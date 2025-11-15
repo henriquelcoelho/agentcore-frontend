@@ -28,3 +28,27 @@ def get_s3_client(credentials: Dict[str, Any]):
         aws_secret_access_key=credentials.get('secretAccessKey'),
         region_name=credentials.get('region', 'us-east-1')
     )
+
+def test_credentials(credentials: Dict[str, Any]) -> Dict[str, Any]:
+    """Test AWS credentials by calling STS GetCallerIdentity"""
+    try:
+        sts_client = boto3.client(
+            'sts',
+            aws_access_key_id=credentials.get('accessKeyId'),
+            aws_secret_access_key=credentials.get('secretAccessKey'),
+            region_name=credentials.get('region', 'us-east-1')
+        )
+        
+        response = sts_client.get_caller_identity()
+        
+        return {
+            'success': True,
+            'accountId': response.get('Account'),
+            'userId': response.get('UserId'),
+            'arn': response.get('Arn')
+        }
+    except Exception as e:
+        return {
+            'success': False,
+            'error': str(e)
+        }
