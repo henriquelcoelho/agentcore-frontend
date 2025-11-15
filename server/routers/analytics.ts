@@ -563,4 +563,279 @@ export const analyticsRouter = router({
         failed: interaction.failed || 0,
       }));
     }),
+
+  /**
+   * Export analytics data as CSV
+   */
+  exportCSV: protectedProcedure
+    .input(
+      z.object({
+        type: z.enum(["dashboard", "trends", "agent"]),
+        period: z.enum(["today", "week", "month", "all"]).optional(),
+        agentId: z.number().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const { generateCSV, formatDashboardForExport, formatTrendsForExport, formatAgentDataForExport } = await import("../services/report-exporter");
+
+      let csvContent = "";
+
+      if (input.type === "dashboard") {
+        const period = input.period || "month";
+        
+        // Get dashboard data (reuse existing logic)
+        const startDate = new Date();
+        if (period === "today") startDate.setHours(0, 0, 0, 0);
+        else if (period === "week") startDate.setDate(startDate.getDate() - 7);
+        else if (period === "month") startDate.setMonth(startDate.getMonth() - 1);
+        else startDate.setFullYear(2000);
+
+        const conditions = [
+          eq(agentInteractions.userId, ctx.user.id),
+          gte(agentInteractions.createdAt, startDate),
+        ];
+
+        const interactions = await db
+          .select()
+          .from(agentInteractions)
+          .where(and(...conditions));
+
+        const totalInteractions = interactions.length;
+        const successfulInteractions = interactions.filter(i => i.status === "success").length;
+        const totalLatency = interactions.reduce((sum, i) => sum + (i.latencyMs || 0), 0);
+        const avgLatency = totalInteractions > 0 ? Math.round(totalLatency / totalInteractions) : 0;
+        const successRate = totalInteractions > 0 ? Math.round((successfulInteractions / totalInteractions) * 100) : 0;
+
+        const costConditions = [
+          eq(agentCosts.userId, ctx.user.id),
+          gte(agentCosts.createdAt, startDate),
+        ];
+
+        const costsResult = await db
+          .select({ total: sql<number>`SUM(${agentCosts.totalCostUsd})` })
+          .from(agentCosts)
+          .where(and(...costConditions));
+
+        const totalCost = (costsResult[0]?.total || 0) / 1000000;
+
+        const costsByAgent = await db
+          .select({
+            agentId: agentCosts.agentId,
+            totalCostUsd: sql<number>`SUM(${agentCosts.totalCostUsd})`,
+            totalTokens: sql<number>`SUM(${agentCosts.totalTokens})`,
+            interactions: count(),
+          })
+          .from(agentCosts)
+          .where(and(...costConditions))
+          .groupBy(agentCosts.agentId);
+
+        const dashboard = {
+          totalInteractions,
+          totalCost,
+          avgLatency,
+          successRate,
+          avgNps: 0,
+        };
+
+        const formattedCosts = costsByAgent.map(c => ({
+          ...c,
+          totalCostUsd: c.totalCostUsd / 1000000,
+        }));
+
+        const exportData = formatDashboardForExport(dashboard, formattedCosts, period);
+        csvContent = generateCSV(exportData);
+      }
+
+      return {
+        csv: csvContent,
+        filename: `analytics_${input.type}_${new Date().toISOString().split('T')[0]}.csv`,
+      };
+    }),
+
+  /**
+   * Get detailed metrics for a specific agent
+   */
+  getAgentMetrics: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number(),
+        days: z.number().default(30),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - input.days);
+
+      // Get interactions
+      const interactions = await db
+        .select()
+        .from(agentInteractions)
+        .where(
+          and(
+            eq(agentInteractions.agentId, input.agentId),
+            eq(agentInteractions.userId, ctx.user.id),
+            gte(agentInteractions.createdAt, startDate)
+          )
+        )
+        .orderBy(desc(agentInteractions.createdAt))
+        .limit(100);
+
+      const totalInteractions = interactions.length;
+      const successfulInteractions = interactions.filter(i => i.status === "success").length;
+      const failedInteractions = interactions.filter(i => i.status === "error").length;
+      const totalLatency = interactions.reduce((sum, i) => sum + (i.latencyMs || 0), 0);
+      const avgLatency = totalInteractions > 0 ? Math.round(totalLatency / totalInteractions) : 0;
+      const successRate = totalInteractions > 0 ? Math.round((successfulInteractions / totalInteractions) * 100) : 0;
+
+      // Get costs
+      const costsResult = await db
+        .select({ total: sql<number>`SUM(${agentCosts.totalCostUsd})` })
+        .from(agentCosts)
+        .where(
+          and(
+            eq(agentCosts.agentId, input.agentId),
+            eq(agentCosts.userId, ctx.user.id),
+            gte(agentCosts.createdAt, startDate)
+          )
+        );
+
+      const totalCost = (costsResult[0]?.total || 0) / 1000000;
+      const avgCostPerInteraction = totalInteractions > 0 ? totalCost / totalInteractions : 0;
+
+      // Get feedback
+      const feedbackResult = await db
+        .select({
+          avgRating: sql<number>`AVG(${agentFeedback.rating})`,
+          totalFeedback: count(),
+        })
+        .from(agentFeedback)
+        .where(
+          and(
+            eq(agentFeedback.agentId, input.agentId),
+            eq(agentFeedback.userId, ctx.user.id),
+            gte(agentFeedback.createdAt, startDate)
+          )
+        );
+
+      const avgRating = feedbackResult[0]?.avgRating || 0;
+      const totalFeedback = feedbackResult[0]?.totalFeedback || 0;
+
+      // Get NPS
+      const npsResult = await db
+        .select({ avgNps: sql<number>`AVG(${npsScores.score})` })
+        .from(npsScores)
+        .where(
+          and(
+            eq(npsScores.agentId, input.agentId),
+            eq(npsScores.userId, ctx.user.id),
+            gte(npsScores.createdAt, startDate)
+          )
+        );
+
+      const avgNps = npsResult[0]?.avgNps || 0;
+
+      return {
+        agentId: input.agentId,
+        period: input.days,
+        totalInteractions,
+        successfulInteractions,
+        failedInteractions,
+        successRate,
+        avgLatency,
+        totalCost,
+        avgCostPerInteraction,
+        avgRating,
+        totalFeedback,
+        avgNps,
+        recentInteractions: interactions.slice(0, 10).map(i => ({
+          id: i.id,
+          status: i.status,
+          latencyMs: i.latencyMs,
+          createdAt: i.createdAt,
+        })),
+      };
+    }),
+
+  /**
+   * Compare multiple agents
+   */
+  compareAgents: protectedProcedure
+    .input(
+      z.object({
+        agentIds: z.array(z.number()).max(5),
+        days: z.number().default(30),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - input.days);
+
+      const comparisons = [];
+
+      for (const agentId of input.agentIds) {
+        const interactions = await db
+          .select()
+          .from(agentInteractions)
+          .where(
+            and(
+              eq(agentInteractions.agentId, agentId),
+              eq(agentInteractions.userId, ctx.user.id),
+              gte(agentInteractions.createdAt, startDate)
+            )
+          );
+
+        const totalInteractions = interactions.length;
+        const successfulInteractions = interactions.filter(i => i.status === "success").length;
+        const totalLatency = interactions.reduce((sum, i) => sum + (i.latencyMs || 0), 0);
+        const avgLatency = totalInteractions > 0 ? Math.round(totalLatency / totalInteractions) : 0;
+        const successRate = totalInteractions > 0 ? Math.round((successfulInteractions / totalInteractions) * 100) : 0;
+
+        const costsResult = await db
+          .select({ total: sql<number>`SUM(${agentCosts.totalCostUsd})` })
+          .from(agentCosts)
+          .where(
+            and(
+              eq(agentCosts.agentId, agentId),
+              eq(agentCosts.userId, ctx.user.id),
+              gte(agentCosts.createdAt, startDate)
+            )
+          );
+
+        const totalCost = (costsResult[0]?.total || 0) / 1000000;
+
+        comparisons.push({
+          agentId,
+          totalInteractions,
+          successRate,
+          avgLatency,
+          totalCost,
+        });
+      }
+
+      return comparisons;
+    }),
 });

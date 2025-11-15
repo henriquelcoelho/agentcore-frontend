@@ -1,7 +1,9 @@
 import DashboardLayout from "@/components/DashboardLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { trpc } from "@/lib/trpc";
-import { Activity, DollarSign, TrendingUp, Zap, AlertCircle, Users } from "lucide-react";
+import { Activity, DollarSign, TrendingUp, Zap, AlertCircle, Users, Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState } from "react";
@@ -15,6 +17,28 @@ export default function Analytics() {
   const { data: costTrends } = trpc.analytics.getCostTrends.useQuery({ days: 30 });
   const { data: latencyTrends } = trpc.analytics.getLatencyTrends.useQuery({ days: 30 });
   const { data: interactionTrends } = trpc.analytics.getInteractionTrends.useQuery({ days: 30 });
+
+  const exportMutation = trpc.analytics.exportCSV.useQuery(
+    { type: "dashboard", period },
+    { enabled: false }
+  );
+
+  const handleExport = async () => {
+    try {
+      const result = await exportMutation.refetch();
+      if (result.data) {
+        const blob = new Blob([result.data.csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = result.data.filename;
+        link.click();
+        URL.revokeObjectURL(link.href);
+        toast.success('Relatório exportado com sucesso!');
+      }
+    } catch (error) {
+      toast.error('Erro ao exportar relatório');
+    }
+  };
 
   if (isLoading) {
     return (
@@ -36,8 +60,13 @@ export default function Analytics() {
               Métricas detalhadas de performance, custos e feedback dos agentes
             </p>
           </div>
-          <Select value={period} onValueChange={(v) => setPeriod(v as any)}>
-            <SelectTrigger className="w-[180px]">
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={handleExport} disabled={exportMutation.isFetching}>
+              <Download className="mr-2 h-4 w-4" />
+              {exportMutation.isFetching ? "Exportando..." : "Exportar CSV"}
+            </Button>
+            <Select value={period} onValueChange={(v) => setPeriod(v as any)}>
+              <SelectTrigger className="w-[180px]">
               <SelectValue placeholder="Período" />
             </SelectTrigger>
             <SelectContent>
@@ -46,7 +75,8 @@ export default function Analytics() {
               <SelectItem value="month">Último Mês</SelectItem>
               <SelectItem value="all">Todo Período</SelectItem>
             </SelectContent>
-          </Select>
+            </Select>
+          </div>
         </div>
 
         {/* Metrics Cards */}

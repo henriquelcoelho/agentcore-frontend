@@ -172,3 +172,20 @@
 - [x] Implementar verificação automática de budget (checkAlerts)
 - [x] Criar página de configuração de alertas (BudgetAlerts.tsx)
 - [x] Adicionar rota /budget-alerts ao App.tsx
+
+
+## Funcionalidades Avançadas
+- [x] Implementar exportação de relatórios em CSV
+- [x] Criar serviço report-exporter.ts
+- [x] Adicionar endpoint exportCSV no analytics router
+- [x] Adicionar botão de exportação no Analytics
+- [ ] Implementar exportação de relatórios em PDF
+- [x] Criar página de dashboard individual por agente (AgentDashboard.tsx)
+- [x] Adicionar métricas detalhadas por agente (getAgentMetrics query)
+- [x] Adicionar rota /agents/dashboard/:id
+- [x] Criar query compareAgents para comparação
+- [x] Implementar polling para verificação de alertas
+- [x] Adicionar toast notifications para alertas
+- [x] Criar sistema de notificações em tempo real
+- [x] Criar hook useBudgetAlerts com polling de 30s
+- [x] Integrar BudgetAlertsProvider no DashboardLayout
