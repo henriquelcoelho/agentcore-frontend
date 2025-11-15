@@ -156,3 +156,19 @@
 - [x] Implementar cálculo automático de custos por token
 - [x] Criar serviço analytics-tracker.ts com pricing tables
 - [ ] Criar relatórios exportáveis (CSV, PDF)
+
+
+## Melhorias de Analytics e UX
+- [x] Instalar biblioteca de gráficos (recharts)
+- [x] Criar componente de gráfico de linha para tendências
+- [x] Adicionar gráfico de custos ao longo do tempo
+- [x] Adicionar gráfico de latência ao longo do tempo
+- [x] Adicionar gráfico de volume de interações
+- [x] Adicionar queries getCostTrends, getLatencyTrends, getInteractionTrends
+- [x] Criar widget de feedback pós-interação
+- [x] Integrar widget no AgentTest.tsx
+- [x] Criar tabela de budget alerts no schema
+- [x] Implementar router de budget alerts
+- [x] Implementar verificação automática de budget (checkAlerts)
+- [x] Criar página de configuração de alertas (BudgetAlerts.tsx)
+- [x] Adicionar rota /budget-alerts ao App.tsx

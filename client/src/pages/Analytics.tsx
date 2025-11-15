@@ -3,13 +3,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { trpc } from "@/lib/trpc";
 import { Activity, DollarSign, TrendingUp, Zap, AlertCircle, Users } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState } from "react";
+import { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 
 export default function Analytics() {
   const [period, setPeriod] = useState<"today" | "week" | "month" | "all">("week");
   
   const { data: dashboard, isLoading } = trpc.analytics.getDashboard.useQuery({ period });
   const { data: costsByAgent } = trpc.analytics.getCostsByAgent.useQuery({ period });
+  const { data: costTrends } = trpc.analytics.getCostTrends.useQuery({ days: 30 });
+  const { data: latencyTrends } = trpc.analytics.getLatencyTrends.useQuery({ days: 30 });
+  const { data: interactionTrends } = trpc.analytics.getInteractionTrends.useQuery({ days: 30 });
 
   if (isLoading) {
     return (
@@ -124,6 +129,146 @@ export default function Analytics() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Trend Charts */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Tendências ao Longo do Tempo</CardTitle>
+            <CardDescription>Visualize a evolução de métricas nos últimos 30 dias</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Tabs defaultValue="costs" className="w-full">
+              <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="costs">Custos</TabsTrigger>
+                <TabsTrigger value="latency">Latência</TabsTrigger>
+                <TabsTrigger value="volume">Volume</TabsTrigger>
+              </TabsList>
+              
+              <TabsContent value="costs" className="space-y-4">
+                <div className="h-[300px] mt-4">
+                  {costTrends && costTrends.length > 0 ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={costTrends}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis 
+                          dataKey="date" 
+                          tick={{ fontSize: 12 }}
+                          tickFormatter={(value) => new Date(value).toLocaleDateString('pt-BR', { month: 'short', day: 'numeric' })}
+                        />
+                        <YAxis 
+                          tick={{ fontSize: 12 }}
+                          tickFormatter={(value) => `$${value.toFixed(4)}`}
+                        />
+                        <Tooltip 
+                          formatter={(value: any) => [`$${Number(value).toFixed(4)}`, 'Custo']}
+                          labelFormatter={(label) => new Date(label).toLocaleDateString('pt-BR')}
+                        />
+                        <Legend />
+                        <Area 
+                          type="monotone" 
+                          dataKey="totalCostUsd" 
+                          stroke="#8884d8" 
+                          fill="#8884d8" 
+                          fillOpacity={0.6}
+                          name="Custo Total (USD)"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="flex items-center justify-center h-full text-muted-foreground">
+                      Nenhum dado de custo disponível
+                    </div>
+                  )}
+                </div>
+              </TabsContent>
+
+              <TabsContent value="latency" className="space-y-4">
+                <div className="h-[300px] mt-4">
+                  {latencyTrends && latencyTrends.length > 0 ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={latencyTrends}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis 
+                          dataKey="date" 
+                          tick={{ fontSize: 12 }}
+                          tickFormatter={(value) => new Date(value).toLocaleDateString('pt-BR', { month: 'short', day: 'numeric' })}
+                        />
+                        <YAxis 
+                          tick={{ fontSize: 12 }}
+                          tickFormatter={(value) => `${value}ms`}
+                        />
+                        <Tooltip 
+                          formatter={(value: any) => [`${value}ms`, '']}
+                          labelFormatter={(label) => new Date(label).toLocaleDateString('pt-BR')}
+                        />
+                        <Legend />
+                        <Line 
+                          type="monotone" 
+                          dataKey="avgLatency" 
+                          stroke="#82ca9d" 
+                          strokeWidth={2}
+                          name="Latência Média"
+                        />
+                        <Line 
+                          type="monotone" 
+                          dataKey="maxLatency" 
+                          stroke="#ff7c7c" 
+                          strokeWidth={1}
+                          strokeDasharray="5 5"
+                          name="Latência Máxima"
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="flex items-center justify-center h-full text-muted-foreground">
+                      Nenhum dado de latência disponível
+                    </div>
+                  )}
+                </div>
+              </TabsContent>
+
+              <TabsContent value="volume" className="space-y-4">
+                <div className="h-[300px] mt-4">
+                  {interactionTrends && interactionTrends.length > 0 ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={interactionTrends}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis 
+                          dataKey="date" 
+                          tick={{ fontSize: 12 }}
+                          tickFormatter={(value) => new Date(value).toLocaleDateString('pt-BR', { month: 'short', day: 'numeric' })}
+                        />
+                        <YAxis tick={{ fontSize: 12 }} />
+                        <Tooltip labelFormatter={(label) => new Date(label).toLocaleDateString('pt-BR')} />
+                        <Legend />
+                        <Area 
+                          type="monotone" 
+                          dataKey="successful" 
+                          stackId="1"
+                          stroke="#82ca9d" 
+                          fill="#82ca9d" 
+                          name="Bem-sucedidas"
+                        />
+                        <Area 
+                          type="monotone" 
+                          dataKey="failed" 
+                          stackId="1"
+                          stroke="#ff7c7c" 
+                          fill="#ff7c7c" 
+                          name="Falhas"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="flex items-center justify-center h-full text-muted-foreground">
+                      Nenhum dado de interação disponível
+                    </div>
+                  )}
+                </div>
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
 
         {/* Costs by Agent */}
         <Card>

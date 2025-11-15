@@ -4,14 +4,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Send, Loader2, ArrowLeft } from "lucide-react";
+import { Send, Loader2, ArrowLeft, MessageSquare } from "lucide-react";
 import { Link, useParams } from "wouter";
+import { FeedbackWidget } from "@/components/FeedbackWidget";
 
 export default function AgentTest() {
   const params = useParams();
   const [input, setInput] = useState("");
   const [response, setResponse] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [lastInteractionId, setLastInteractionId] = useState<number | null>(null);
 
   const handleTest = async () => {
     if (!input.trim()) {
@@ -24,6 +27,8 @@ export default function AgentTest() {
       // Simulação de teste - substituir por chamada real à API
       await new Promise(resolve => setTimeout(resolve, 1500));
       setResponse(`Resposta simulada do agente para: "${input}"`);
+      // Simular ID de interação
+      setLastInteractionId(Math.floor(Math.random() * 1000));
       toast.success("Teste executado com sucesso!");
     } catch (error) {
       toast.error("Erro ao testar agente");
@@ -83,15 +88,36 @@ export default function AgentTest() {
               <CardHeader>
                 <CardTitle>Resposta</CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
                 <div className="bg-muted p-4 rounded-lg">
                   <p className="whitespace-pre-wrap">{response}</p>
+                </div>
+                <div className="flex justify-end">
+                  <Button 
+                    variant="outline" 
+                    size="sm"
+                    onClick={() => setShowFeedback(true)}
+                    disabled={!lastInteractionId}
+                  >
+                    <MessageSquare className="mr-2 h-4 w-4" />
+                    Avaliar Resposta
+                  </Button>
                 </div>
               </CardContent>
             </Card>
           )}
         </div>
       </div>
+      
+      {/* Feedback Widget */}
+      {lastInteractionId && params.id && (
+        <FeedbackWidget
+          interactionId={lastInteractionId}
+          agentId={Number(params.id)}
+          open={showFeedback}
+          onOpenChange={setShowFeedback}
+        />
+      )}
     </DashboardLayout>
   );
 }

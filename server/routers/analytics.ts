@@ -408,4 +408,159 @@ export const analyticsRouter = router({
         npsScore: (metric.npsScore || 0) / 100,
       }));
     }),
+
+  /**
+   * Get cost trends over time
+   */
+  getCostTrends: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number().optional(),
+        days: z.number().default(30),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - input.days);
+
+      const conditions = [
+        eq(agentCosts.userId, ctx.user.id),
+        gte(agentCosts.createdAt, startDate),
+      ];
+
+      if (input.agentId) {
+        conditions.push(eq(agentCosts.agentId, input.agentId));
+      }
+
+      const costs = await db
+        .select({
+          date: sql<string>`DATE(${agentCosts.createdAt})`,
+          totalCost: sql<number>`SUM(${agentCosts.totalCostUsd})`,
+          totalTokens: sql<number>`SUM(${agentCosts.totalTokens})`,
+          interactions: count(),
+        })
+        .from(agentCosts)
+        .where(and(...conditions))
+        .groupBy(sql`DATE(${agentCosts.createdAt})`)
+        .orderBy(sql`DATE(${agentCosts.createdAt})`);
+
+      return costs.map(cost => ({
+        date: cost.date,
+        totalCostUsd: (cost.totalCost || 0) / 1000000,
+        totalTokens: cost.totalTokens || 0,
+        interactions: cost.interactions,
+      }));
+    }),
+
+  /**
+   * Get latency trends over time
+   */
+  getLatencyTrends: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number().optional(),
+        days: z.number().default(30),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - input.days);
+
+      const conditions = [
+        eq(agentInteractions.userId, ctx.user.id),
+        gte(agentInteractions.createdAt, startDate),
+      ];
+
+      if (input.agentId) {
+        conditions.push(eq(agentInteractions.agentId, input.agentId));
+      }
+
+      const latencies = await db
+        .select({
+          date: sql<string>`DATE(${agentInteractions.createdAt})`,
+          avgLatency: sql<number>`AVG(${agentInteractions.latencyMs})`,
+          minLatency: sql<number>`MIN(${agentInteractions.latencyMs})`,
+          maxLatency: sql<number>`MAX(${agentInteractions.latencyMs})`,
+          interactions: count(),
+        })
+        .from(agentInteractions)
+        .where(and(...conditions))
+        .groupBy(sql`DATE(${agentInteractions.createdAt})`)
+        .orderBy(sql`DATE(${agentInteractions.createdAt})`);
+
+      return latencies.map(latency => ({
+        date: latency.date,
+        avgLatency: Math.round(latency.avgLatency || 0),
+        minLatency: latency.minLatency || 0,
+        maxLatency: latency.maxLatency || 0,
+        interactions: latency.interactions,
+      }));
+    }),
+
+  /**
+   * Get interaction volume trends
+   */
+  getInteractionTrends: protectedProcedure
+    .input(
+      z.object({
+        agentId: z.number().optional(),
+        days: z.number().default(30),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - input.days);
+
+      const conditions = [
+        eq(agentInteractions.userId, ctx.user.id),
+        gte(agentInteractions.createdAt, startDate),
+      ];
+
+      if (input.agentId) {
+        conditions.push(eq(agentInteractions.agentId, input.agentId));
+      }
+
+      const interactions = await db
+        .select({
+          date: sql<string>`DATE(${agentInteractions.createdAt})`,
+          total: count(),
+          successful: sql<number>`SUM(CASE WHEN ${agentInteractions.status} = 'success' THEN 1 ELSE 0 END)`,
+          failed: sql<number>`SUM(CASE WHEN ${agentInteractions.status} = 'error' THEN 1 ELSE 0 END)`,
+        })
+        .from(agentInteractions)
+        .where(and(...conditions))
+        .groupBy(sql`DATE(${agentInteractions.createdAt})`)
+        .orderBy(sql`DATE(${agentInteractions.createdAt})`);
+
+      return interactions.map(interaction => ({
+        date: interaction.date,
+        total: interaction.total,
+        successful: interaction.successful || 0,
+        failed: interaction.failed || 0,
+      }));
+    }),
 });

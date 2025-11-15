@@ -454,3 +454,48 @@ export const tokenUsage = mysqlTable("token_usage", {
 
 export type TokenUsage = typeof tokenUsage.$inferSelect;
 export type InsertTokenUsage = typeof tokenUsage.$inferInsert;
+
+/**
+ * Budget Alerts - Cost monitoring and alerting
+ */
+export const budgetAlerts = mysqlTable("budget_alerts", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  agentId: int("agentId"), // null = applies to all agents
+  name: varchar("name", { length: 255 }).notNull(),
+  threshold: int("threshold").notNull(), // Threshold in microdollars
+  period: mysqlEnum("period", ["daily", "weekly", "monthly"]).notNull(),
+  enabled: boolean("enabled").default(true).notNull(),
+  notifyEmail: boolean("notifyEmail").default(true).notNull(),
+  notifyInApp: boolean("notifyInApp").default(true).notNull(),
+  pauseAgent: boolean("pauseAgent").default(false).notNull(), // Auto-pause agent when exceeded
+  lastTriggered: timestamp("lastTriggered"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type BudgetAlert = typeof budgetAlerts.$inferSelect;
+export type InsertBudgetAlert = typeof budgetAlerts.$inferInsert;
+
+/**
+ * Budget Alert Triggers - History of triggered alerts
+ */
+export const budgetAlertTriggers = mysqlTable("budget_alert_triggers", {
+  id: int("id").autoincrement().primaryKey(),
+  alertId: int("alertId").notNull(),
+  agentId: int("agentId"),
+  userId: int("userId").notNull(),
+  threshold: int("threshold").notNull(), // Threshold at trigger time
+  actualCost: int("actualCost").notNull(), // Actual cost that triggered alert
+  period: mysqlEnum("period", ["daily", "weekly", "monthly"]).notNull(),
+  periodStart: timestamp("periodStart").notNull(),
+  periodEnd: timestamp("periodEnd").notNull(),
+  notificationSent: boolean("notificationSent").default(false).notNull(),
+  agentPaused: boolean("agentPaused").default(false).notNull(),
+  acknowledged: boolean("acknowledged").default(false).notNull(),
+  acknowledgedAt: timestamp("acknowledgedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type BudgetAlertTrigger = typeof budgetAlertTriggers.$inferSelect;
+export type InsertBudgetAlertTrigger = typeof budgetAlertTriggers.$inferInsert;
