@@ -499,3 +499,43 @@ export const budgetAlertTriggers = mysqlTable("budget_alert_triggers", {
 
 export type BudgetAlertTrigger = typeof budgetAlertTriggers.$inferSelect;
 export type InsertBudgetAlertTrigger = typeof budgetAlertTriggers.$inferInsert;
+
+/**
+ * Conversation History - Long-term memory for all interactions
+ * Uses existing agentSessions table for session management
+ */
+export const conversationHistory = mysqlTable("conversation_history", {
+  id: int("id").autoincrement().primaryKey(),
+  sessionId: int("sessionId").notNull(), // FK to agentSessions
+  agentId: int("agentId").notNull(),
+  userId: int("userId").notNull(),
+  role: mysqlEnum("role", ["user", "assistant", "system"]).notNull(),
+  content: text("content").notNull(),
+  metadata: text("metadata"), // JSON: citations, tool calls, etc
+  tokens: int("tokens").default(0),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type ConversationHistory = typeof conversationHistory.$inferSelect;
+export type InsertConversationHistory = typeof conversationHistory.$inferInsert;
+
+/**
+ * Agent Memory Store - Persistent long-term memory (facts, preferences, context)
+ */
+export const agentMemoryStore = mysqlTable("agent_memory_store", {
+  id: int("id").autoincrement().primaryKey(),
+  agentId: int("agentId").notNull(),
+  userId: int("userId"), // null = shared across all users
+  memoryType: mysqlEnum("memoryType", ["fact", "preference", "context", "summary"]).notNull(),
+  key: varchar("key", { length: 255 }).notNull(), // e.g., "user_name", "favorite_color"
+  value: text("value").notNull(),
+  confidence: int("confidence").default(100), // 0-100
+  source: varchar("source", { length: 255 }), // Where this memory came from
+  lastAccessedAt: timestamp("lastAccessedAt").defaultNow().notNull(),
+  accessCount: int("accessCount").default(0),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type AgentMemoryStore = typeof agentMemoryStore.$inferSelect;
+export type InsertAgentMemoryStore = typeof agentMemoryStore.$inferInsert;

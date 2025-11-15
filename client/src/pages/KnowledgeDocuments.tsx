@@ -22,6 +22,18 @@ export default function KnowledgeDocuments() {
     { id: 2, name: "faq.txt", size: 512000, chunks: 12, status: "processing", uploadedAt: new Date() },
   ];
 
+  const uploadMutation = trpc.knowledge.uploadDocument.useMutation({
+    onSuccess: (data) => {
+      toast.success(`Upload concluído! Injeção iniciada.`);
+      if (data.ingestionStatus === 'IN_PROGRESS') {
+        toast.info('Documentos sendo indexados...');
+      }
+    },
+    onError: (error) => {
+      toast.error(`Erro no upload: ${error.message}`);
+    },
+  });
+
   const onDrop = useCallback(async (acceptedFiles: File[]) => {
     setUploading(true);
     try {
@@ -39,23 +51,34 @@ export default function KnowledgeDocuments() {
           continue;
         }
 
-        // Upload para S3 via tRPC
-        const formData = new FormData();
-        formData.append("file", file);
-        
-        // Placeholder - substituir por mutation real
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        
-        toast.success(`${file.name} enviado com sucesso!`);
+        // Converter arquivo para base64
+        const fileContent = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const base64 = (reader.result as string).split(',')[1];
+            resolve(base64);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+
+        // Upload via tRPC
+        toast.info(`Enviando ${file.name}...`);
+        await uploadMutation.mutateAsync({
+          knowledgeBaseId: kbId,
+          fileName: file.name,
+          fileContent,
+          fileType: file.type,
+        });
       }
       
       utils.knowledge.list.invalidate();
     } catch (error) {
-      toast.error("Erro ao fazer upload");
+      console.error('Upload error:', error);
     } finally {
       setUploading(false);
     }
-  }, [utils]);
+  }, [kbId, uploadMutation, utils]);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,

@@ -545,4 +545,138 @@ export const knowledgeRouter = router({
 
       return result.data;
     }),
+
+  /**
+   * Upload document to S3 and create data source
+   */
+  uploadDocument: protectedProcedure
+    .input(
+      z.object({
+        knowledgeBaseId: z.number(),
+        fileName: z.string(),
+        fileContent: z.string(), // base64
+        fileType: z.string(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
+      }
+
+      const kb = await getKnowledgeBaseById(input.knowledgeBaseId, ctx.user.id);
+      if (!kb) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Knowledge base not found",
+        });
+      }
+
+      // Get AWS credentials
+      const credResult = await db.select().from(awsCredentials).where(eq(awsCredentials.id, kb.credentialId)).limit(1);
+      const credential = credResult[0];
+
+      if (!credential) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "AWS credentials not found",
+        });
+      }
+
+      // Upload to S3 using storagePut
+      const { storagePut } = await import("../storage");
+      const fileBuffer = Buffer.from(input.fileContent, 'base64');
+      const fileKey = `knowledge-bases/${kb.knowledgeBaseId}/documents/${Date.now()}-${input.fileName}`;
+      
+      const uploadResult = await storagePut(fileKey, fileBuffer, input.fileType);
+
+      if (!uploadResult || !uploadResult.url) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to upload document to S3",
+        });
+      }
+
+      // Get S3 bucket ARN from environment or construct it
+      // Note: In production, you should get this from environment variables
+      const bucketArn = `arn:aws:s3:::${process.env.S3_BUCKET_NAME || 'bedrock-kb-documents'}`;
+
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
+
+      // Check if data source exists, if not create one
+      const existingDataSources = await db.select().from(dataSources)
+        .where(eq(dataSources.knowledgeBaseId, input.knowledgeBaseId))
+        .limit(1);
+
+      let dataSourceId: string;
+      let localDataSourceId: number;
+
+      if (existingDataSources.length === 0) {
+        // Create data source
+        const dsResult = await callKnowledgeBaseService(
+          'create_data_source',
+          {
+            knowledgeBaseId: kb.knowledgeBaseId!,
+            name: `${kb.name} Documents`,
+            description: 'Auto-created data source for uploaded documents',
+            bucketArn,
+            inclusionPrefixes: [`knowledge-bases/${kb.knowledgeBaseId}/`],
+          },
+          { accessKeyId, secretAccessKey, region: credential.region }
+        );
+
+        if (!dsResult.success) {
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: dsResult.error || "Failed to create data source",
+          });
+        }
+
+        dataSourceId = dsResult.data.dataSourceId;
+
+        // Save to database
+        const newDataSource: InsertDataSource = {
+          knowledgeBaseId: input.knowledgeBaseId,
+          name: `${kb.name} Documents`,
+          dataSourceId: dataSourceId,
+          sourceType: 's3',
+          s3BucketName: bucketArn.split('/').pop() || '',
+          status: 'active',
+        };
+
+        const insertResult = await db.insert(dataSources).values(newDataSource);
+        localDataSourceId = Number((insertResult as any).insertId);
+      } else {
+        dataSourceId = existingDataSources[0].dataSourceId!;
+        localDataSourceId = existingDataSources[0].id;
+      }
+
+      // Start ingestion job
+      const ingestionResult = await callKnowledgeBaseService(
+        'start_ingestion_job',
+        {
+          knowledgeBaseId: kb.knowledgeBaseId!,
+          dataSourceId,
+        },
+        { accessKeyId, secretAccessKey, region: credential.region }
+      );
+
+      if (!ingestionResult.success) {
+        console.warn('Failed to start ingestion job:', ingestionResult.error);
+      }
+
+      return {
+        success: true,
+        fileUrl: uploadResult.url,
+        fileKey,
+        dataSourceId: localDataSourceId,
+        ingestionJobId: ingestionResult.success ? ingestionResult.data.ingestionJobId : null,
+        ingestionStatus: ingestionResult.success ? ingestionResult.data.status : 'failed',
+      };
+    }),
 });

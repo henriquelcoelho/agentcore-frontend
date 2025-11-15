@@ -229,3 +229,23 @@
 - [ ] Implementar retrieve e retrieve_and_generate funcional
 - [ ] Integrar tracking de interações em tempo real
 - [ ] Testar fluxo completo end-to-end
+
+
+## Sistema 100% Funcional para Testes
+- [x] Implementar upload real de documentos para S3 via storagePut
+- [x] Criar data source automaticamente após upload
+- [x] Iniciar ingestion job e mostrar progresso
+- [x] Adicionar endpoint uploadDocument no knowledge router
+- [x] Atualizar KnowledgeDocuments.tsx com upload real
+- [x] Adicionar seletor de credenciais em AgentForm.tsx
+- [x] Adicionar seletor de credenciais em KnowledgeBaseForm.tsx
+- [x] Adicionar campo roleArn em KnowledgeBaseForm.tsx
+- [x] Criar tabelas de memória no schema (conversation_history, agent_memory_store)
+- [x] Aplicar migração de schema ao banco de dados
+- [x] Implementar storage de memória de curto prazo (agentSessions)
+- [x] Implementar storage de memória de longo prazo (conversationHistory)
+- [x] Integrar memória com invoke de agentes
+- [x] Salvar histórico de conversação automaticamente no invoke
+- [ ] Testar fluxo completo: criar credencial → criar agente → invocar
+- [ ] Testar fluxo completo: criar KB → upload docs → RAG
+- [ ] Validar tracking de analytics em todas as operações

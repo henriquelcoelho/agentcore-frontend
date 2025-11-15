@@ -21,7 +21,12 @@ export default function KnowledgeBaseForm() {
     embeddingModel: "amazon.titan-embed-text-v1",
     chunkSize: 1000,
     chunkOverlap: 200,
+    credentialId: 0,
+    roleArn: '',
   });
+
+  // Load credentials
+  const { data: credentials, isLoading: loadingCredentials } = trpc.credentials.list.useQuery();
 
   const createMutation = trpc.knowledge.create.useMutation({
     onSuccess: () => {
@@ -35,14 +40,13 @@ export default function KnowledgeBaseForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // TODO: Get credentialId from user selection
     createMutation.mutate({
       name: formData.name,
       description: formData.description,
       vectorStoreType: formData.vectorStore as "opensearch" | "pinecone" | "redis" | "rds",
       embeddingModelArn: formData.embeddingModel,
-      credentialId: 1, // Placeholder - should be selected by user
-      roleArn: 'arn:aws:iam::123456789012:role/BedrockKnowledgeBaseRole', // Placeholder - should be configured
+      credentialId: formData.credentialId,
+      roleArn: formData.roleArn || 'arn:aws:iam::123456789012:role/BedrockKnowledgeBaseRole',
     });
   };
 
@@ -93,6 +97,50 @@ export default function KnowledgeBaseForm() {
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   rows={3}
                 />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="credential">Credencial AWS *</Label>
+                <Select
+                  value={formData.credentialId.toString()}
+                  onValueChange={(value) => setFormData({ ...formData, credentialId: parseInt(value) })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione uma credencial" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {loadingCredentials ? (
+                      <SelectItem value="0" disabled>Carregando...</SelectItem>
+                    ) : credentials && credentials.length > 0 ? (
+                      credentials.map((cred) => (
+                        <SelectItem key={cred.id} value={cred.id.toString()}>
+                          {cred.name} ({cred.region})
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <SelectItem value="0" disabled>Nenhuma credencial encontrada</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
+                {(!credentials || credentials.length === 0) && !loadingCredentials && (
+                  <p className="text-sm text-muted-foreground">
+                    Você precisa <Link href="/credentials" className="text-primary hover:underline">adicionar credenciais AWS</Link> antes de criar uma Knowledge Base.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="roleArn">IAM Role ARN *</Label>
+                <Input
+                  id="roleArn"
+                  placeholder="arn:aws:iam::123456789012:role/BedrockKnowledgeBaseRole"
+                  value={formData.roleArn}
+                  onChange={(e) => setFormData({ ...formData, roleArn: e.target.value })}
+                  required
+                />
+                <p className="text-sm text-muted-foreground">
+                  Role IAM com permissões para Bedrock e acesso ao vector store
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">

@@ -517,6 +517,56 @@ export const agentsRouter = router({
         framework: agent.framework || undefined,
       });
 
+      // Save conversation history (long-term memory)
+      const sessionId = result.data.sessionId || input.sessionId || `session-${Date.now()}`;
+      
+      // Get or create session
+      const { agentSessions, conversationHistory } = await import("../../drizzle/schema");
+      const existingSessions = await db.select().from(agentSessions)
+        .where(eq(agentSessions.sessionId, sessionId))
+        .limit(1);
+      
+      let localSessionId: number;
+      if (existingSessions.length === 0) {
+        // Create new session
+        const insertResult = await db.insert(agentSessions).values({
+          agentId: input.id,
+          userId: ctx.user.id,
+          sessionId,
+          status: "active",
+          metadata: null,
+        });
+        localSessionId = Number((insertResult as any).insertId);
+      } else {
+        localSessionId = existingSessions[0].id;
+        // Update last activity
+        await db.update(agentSessions)
+          .set({ status: "active" })
+          .where(eq(agentSessions.id, localSessionId));
+      }
+
+      // Save user message
+      await db.insert(conversationHistory).values({
+        sessionId: localSessionId,
+        agentId: input.id,
+        userId: ctx.user.id,
+        role: "user",
+        content: input.inputText,
+        metadata: null,
+        tokens: inputTokens,
+      });
+
+      // Save assistant response
+      await db.insert(conversationHistory).values({
+        sessionId: localSessionId,
+        agentId: input.id,
+        userId: ctx.user.id,
+        role: "assistant",
+        content: result.data.output || "",
+        metadata: result.data.citations ? JSON.stringify({ citations: result.data.citations }) : null,
+        tokens: outputTokens,
+      });
+
       return result.data;
     }),
 });

@@ -29,8 +29,11 @@ export default function AgentForm() {
     modelId: "anthropic.claude-3-5-sonnet-20241022-v2:0",
     instructions: "",
     temperature: 0.7,
-    credentialId: 1,
+    credentialId: 0,
   });
+
+  // Load credentials
+  const { data: credentials, isLoading: loadingCredentials } = trpc.credentials.list.useQuery();
 
   const createMutation = trpc.agents.create.useMutation({
     onSuccess: () => {
@@ -94,6 +97,36 @@ export default function AgentForm() {
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   rows={3}
                 />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="credential">Credencial AWS *</Label>
+                <Select
+                  value={formData.credentialId.toString()}
+                  onValueChange={(value) => setFormData({ ...formData, credentialId: parseInt(value) })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione uma credencial" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {loadingCredentials ? (
+                      <SelectItem value="0" disabled>Carregando...</SelectItem>
+                    ) : credentials && credentials.length > 0 ? (
+                      credentials.map((cred) => (
+                        <SelectItem key={cred.id} value={cred.id.toString()}>
+                          {cred.name} ({cred.region})
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <SelectItem value="0" disabled>Nenhuma credencial encontrada</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
+                {(!credentials || credentials.length === 0) && !loadingCredentials && (
+                  <p className="text-sm text-muted-foreground">
+                    Você precisa <Link href="/credentials" className="text-primary hover:underline">adicionar credenciais AWS</Link> antes de criar um agente.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
