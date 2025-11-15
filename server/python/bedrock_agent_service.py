@@ -133,6 +133,50 @@ def prepare_agent(params: Dict[str, Any], credentials: Dict[str, Any]) -> Dict[s
     except Exception as e:
         return error_response(str(e))
 
+def create_agent_alias(params: Dict[str, Any], credentials: Dict[str, Any]) -> Dict[str, Any]:
+    """Create agent alias"""
+    client = get_bedrock_client(credentials)
+    
+    try:
+        response = client.create_agent_alias(
+            agentId=params['agentId'],
+            agentAliasName=params.get('aliasName', 'prod'),
+            description=params.get('description', 'Production alias'),
+        )
+        
+        return success_response({
+            'agentAliasId': response['agentAlias']['agentAliasId'],
+            'agentAliasArn': response['agentAlias']['agentAliasArn'],
+            'agentAliasName': response['agentAlias']['agentAliasName'],
+            'agentAliasStatus': response['agentAlias']['agentAliasStatus'],
+        })
+    except Exception as e:
+        return error_response(str(e))
+
+def list_agent_aliases(params: Dict[str, Any], credentials: Dict[str, Any]) -> Dict[str, Any]:
+    """List agent aliases"""
+    client = get_bedrock_client(credentials)
+    
+    try:
+        response = client.list_agent_aliases(
+            agentId=params['agentId'],
+            maxResults=params.get('limit', 100)
+        )
+        
+        aliases = []
+        for alias in response.get('agentAliasSummaries', []):
+            aliases.append({
+                'agentAliasId': alias['agentAliasId'],
+                'agentAliasName': alias['agentAliasName'],
+                'agentAliasStatus': alias['agentAliasStatus'],
+                'description': alias.get('description', ''),
+                'updatedAt': alias.get('updatedAt').isoformat() if alias.get('updatedAt') else None,
+            })
+        
+        return success_response({'aliases': aliases})
+    except Exception as e:
+        return error_response(str(e))
+
 # Method handlers
 HANDLERS = {
     'create_agent': create_agent,
@@ -141,6 +185,8 @@ HANDLERS = {
     'update_agent': update_agent,
     'delete_agent': delete_agent,
     'prepare_agent': prepare_agent,
+    'create_agent_alias': create_agent_alias,
+    'list_agent_aliases': list_agent_aliases,
 }
 
 if __name__ == '__main__':

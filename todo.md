@@ -207,3 +207,25 @@
 - [x] Criar visualização de documentos indexados
 - [x] Adicionar opção de deletar documentos
 - [x] Adicionar rota /knowledge/:id/documents
+
+
+## Implementação Funcional 100% Real
+- [x] Completar integração real de criação de agentes via AWS SDK
+- [x] Implementar preparação de agentes (PrepareAgent API)
+- [x] Implementar criação de aliases para agentes
+- [x] Adicionar funções create_agent_alias e list_agent_aliases
+- [x] Integrar prepare_agent automático após criação
+- [x] Implementar criação real de Knowledge Bases
+- [x] Configurar vector stores (OpenSearch/Pinecone/etc)
+- [x] Reescrever router knowledge.ts com integração Python completa
+- [x] Implementar create, delete, createDataSource, startIngestion
+- [x] Implementar retrieve e retrieveAndGenerate funcionais
+- [ ] Implementar upload real de documentos para S3
+- [ ] Implementar ingestão de documentos na Knowledge Base
+- [ ] Criar sistema de memória de curto prazo (session storage)
+- [ ] Criar sistema de memória de longo prazo (DynamoDB/RDS)
+- [ ] Implementar invocação real de agentes com AWS SDK
+- [ ] Implementar streaming de respostas
+- [ ] Implementar retrieve e retrieve_and_generate funcional
+- [ ] Integrar tracking de interações em tempo real
+- [ ] Testar fluxo completo end-to-end

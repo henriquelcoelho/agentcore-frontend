@@ -2,20 +2,26 @@ import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "../db";
-import { knowledgeBases, dataSources, type InsertKnowledgeBase, type InsertDataSource } from "../../drizzle/schema";
-import { getUserKnowledgeBases, getKnowledgeBaseById, getKnowledgeBaseDataSources, getDefaultAwsCredential } from "../db";
+import { knowledgeBases, dataSources, awsCredentials, type InsertKnowledgeBase, type InsertDataSource } from "../../drizzle/schema";
+import { getUserKnowledgeBases, getKnowledgeBaseById, getKnowledgeBaseDataSources } from "../db";
 import { eq, and } from "drizzle-orm";
-import {
-  createKnowledgeBase as awsCreateKnowledgeBase,
-  getKnowledgeBase as awsGetKnowledgeBase,
-  listKnowledgeBases as awsListKnowledgeBases,
-  deleteKnowledgeBase as awsDeleteKnowledgeBase,
-  createDataSource as awsCreateDataSource,
-  startIngestionJob as awsStartIngestionJob,
-  retrieve as awsRetrieve,
-  retrieveAndGenerate as awsRetrieveAndGenerate,
-  handleAwsError,
-} from "../services/aws-agentcore";
+import { callKnowledgeBaseService, callBedrockRuntimeService } from "../services/python-bridge";
+import crypto from "crypto";
+
+// Encryption helpers
+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'default-encryption-key-change-in-production';
+const ALGORITHM = 'aes-256-cbc';
+
+function decrypt(encrypted: string): string {
+  const parts = encrypted.split(':');
+  const iv = Buffer.from(parts.shift()!, 'hex');
+  const encryptedText = Buffer.from(parts.join(':'), 'hex');
+  const key = crypto.scryptSync(ENCRYPTION_KEY, 'salt', 32);
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+  let decrypted = decipher.update(encryptedText);
+  decrypted = Buffer.concat([decrypted, decipher.final()]);
+  return decrypted.toString();
+}
 
 export const knowledgeRouter = router({
   /**
@@ -58,7 +64,7 @@ export const knowledgeRouter = router({
     }),
 
   /**
-   * Create a new knowledge base
+   * Create a new knowledge base in AWS Bedrock
    */
   create: protectedProcedure
     .input(
@@ -67,7 +73,10 @@ export const knowledgeRouter = router({
         description: z.string().optional(),
         vectorStoreType: z.enum(["opensearch", "pinecone", "redis", "rds"]).default("opensearch"),
         embeddingModelArn: z.string().optional(),
-        credentialId: z.number().optional(),
+        credentialId: z.number(),
+        roleArn: z.string(),
+        collectionArn: z.string().optional(),
+        vectorIndexName: z.string().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -80,47 +89,68 @@ export const knowledgeRouter = router({
       }
 
       // Get AWS credentials
-      let credential;
-      if (input.credentialId) {
-        const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-        const result = await db
-          .select()
-          .from(awsCreds)
-          .where(and(eq(awsCreds.id, input.credentialId), eq(awsCreds.userId, ctx.user.id)))
-          .limit(1);
-        credential = result[0];
-      } else {
-        credential = await getDefaultAwsCredential(ctx.user.id);
-      }
-
+      const credResult = await db.select().from(awsCredentials)
+        .where(and(eq(awsCredentials.id, input.credentialId), eq(awsCredentials.userId, ctx.user.id)))
+        .limit(1);
+      
+      const credential = credResult[0];
       if (!credential) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "No AWS credentials found. Please add AWS credentials first.",
+          message: "AWS credentials not found",
         });
       }
 
-      // Note: This is a simplified example. In production, you would need to:
-      // 1. Create IAM role for Bedrock
-      // 2. Set up vector store (OpenSearch, Pinecone, etc.)
-      // 3. Configure proper permissions
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
 
+      // Call Python service to create knowledge base in AWS
+      const result = await callKnowledgeBaseService(
+        'create_knowledge_base',
+        {
+          name: input.name,
+          description: input.description,
+          roleArn: input.roleArn,
+          embeddingModelArn: input.embeddingModelArn,
+          storageType: input.vectorStoreType.toUpperCase() + '_SERVERLESS',
+          collectionArn: input.collectionArn,
+          vectorIndexName: input.vectorIndexName || 'bedrock-knowledge-base-default-index',
+        },
+        {
+          accessKeyId,
+          secretAccessKey,
+          region: credential.region,
+        }
+      );
+
+      if (!result.success) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: result.error || "Failed to create knowledge base in AWS",
+        });
+      }
+
+      // Save knowledge base reference in local database
       const newKb: InsertKnowledgeBase = {
         userId: ctx.user.id,
-        credentialId: credential.id,
+        credentialId: input.credentialId,
         name: input.name,
+        knowledgeBaseId: result.data.knowledgeBaseId,
+        knowledgeBaseArn: result.data.knowledgeBaseArn,
         description: input.description,
         vectorStoreType: input.vectorStoreType,
         embeddingModelArn: input.embeddingModelArn,
-        status: "creating",
+        status: result.data.status === 'CREATING' ? 'creating' : result.data.status === 'ACTIVE' ? 'active' : 'failed',
       };
 
-      const result = await db.insert(knowledgeBases).values(newKb);
-      const kbId = Number((result as any).insertId);
+      const insertResult = await db.insert(knowledgeBases).values(newKb);
+      const kbId = Number((insertResult as any).insertId);
 
       return {
         id: kbId,
         ...newKb,
+        ...result.data,
       };
     }),
 
@@ -186,8 +216,7 @@ export const knowledgeRouter = router({
       }
 
       // Get AWS credentials
-      const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-      const credResult = await db.select().from(awsCreds).where(eq(awsCreds.id, kb.credentialId)).limit(1);
+      const credResult = await db.select().from(awsCredentials).where(eq(awsCredentials.id, kb.credentialId)).limit(1);
       const credential = credResult[0];
 
       if (!credential) {
@@ -197,43 +226,40 @@ export const knowledgeRouter = router({
         });
       }
 
-      try {
-        // Delete from AWS if knowledgeBaseId exists
-        if (kb.knowledgeBaseId) {
-          await awsDeleteKnowledgeBase(
-            {
-              accessKeyId: credential.accessKeyId,
-              secretAccessKey: credential.secretAccessKey,
-              region: credential.region,
-            },
-            kb.knowledgeBaseId
-          );
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
+
+      // Delete from AWS if knowledgeBaseId exists
+      if (kb.knowledgeBaseId) {
+        const result = await callKnowledgeBaseService(
+          'delete_knowledge_base',
+          { knowledgeBaseId: kb.knowledgeBaseId },
+          { accessKeyId, secretAccessKey, region: credential.region }
+        );
+
+        if (!result.success) {
+          console.warn('Failed to delete knowledge base from AWS:', result.error);
         }
-
-        // Delete from database
-        await db.delete(knowledgeBases).where(eq(knowledgeBases.id, input.id));
-
-        return { success: true };
-      } catch (error: any) {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: handleAwsError(error),
-        });
       }
+
+      // Delete from local database
+      await db.delete(knowledgeBases).where(eq(knowledgeBases.id, input.id));
+
+      return { success: true };
     }),
 
   /**
-   * Create a data source for a knowledge base
+   * Create data source for knowledge base
    */
   createDataSource: protectedProcedure
     .input(
       z.object({
         knowledgeBaseId: z.number(),
         name: z.string().min(1),
-        sourceType: z.enum(["s3", "web", "confluence", "salesforce", "sharepoint"]).default("s3"),
-        s3BucketName: z.string().optional(),
-        s3Prefix: z.string().optional(),
-        configuration: z.any().optional(),
+        description: z.string().optional(),
+        bucketArn: z.string(),
+        inclusionPrefixes: z.array(z.string()).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -253,27 +279,63 @@ export const knowledgeRouter = router({
         });
       }
 
-      const newDs: InsertDataSource = {
+      // Get AWS credentials
+      const credResult = await db.select().from(awsCredentials).where(eq(awsCredentials.id, kb.credentialId)).limit(1);
+      const credential = credResult[0];
+
+      if (!credential) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "AWS credentials not found",
+        });
+      }
+
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
+
+      // Create data source in AWS
+      const result = await callKnowledgeBaseService(
+        'create_data_source',
+        {
+          knowledgeBaseId: kb.knowledgeBaseId!,
+          name: input.name,
+          description: input.description,
+          bucketArn: input.bucketArn,
+          inclusionPrefixes: input.inclusionPrefixes,
+        },
+        { accessKeyId, secretAccessKey, region: credential.region }
+      );
+
+      if (!result.success) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: result.error || "Failed to create data source in AWS",
+        });
+      }
+
+      // Save data source reference in local database
+      const newDataSource: InsertDataSource = {
         knowledgeBaseId: input.knowledgeBaseId,
         name: input.name,
-        sourceType: input.sourceType,
-        s3BucketName: input.s3BucketName,
-        s3Prefix: input.s3Prefix,
-        configuration: input.configuration,
-        status: "creating",
+        dataSourceId: result.data.dataSourceId,
+        sourceType: 's3',
+        s3BucketName: input.bucketArn.split('/').pop() || '',
+        status: result.data.status === 'CREATING' ? 'creating' : result.data.status === 'AVAILABLE' ? 'active' : 'failed',
       };
 
-      const result = await db.insert(dataSources).values(newDs);
-      const dsId = Number((result as any).insertId);
+      const insertResult = await db.insert(dataSources).values(newDataSource);
+      const dataSourceId = Number((insertResult as any).insertId);
 
       return {
-        id: dsId,
-        ...newDs,
+        id: dataSourceId,
+        ...newDataSource,
+        ...result.data,
       };
     }),
 
   /**
-   * Start ingestion job for a data source
+   * Start ingestion job for data source
    */
   startIngestion: protectedProcedure
     .input(
@@ -300,10 +362,12 @@ export const knowledgeRouter = router({
       }
 
       // Get data source
-      const dsResult = await db.select().from(dataSources).where(eq(dataSources.id, input.dataSourceId)).limit(1);
-      const ds = dsResult[0];
-
-      if (!ds) {
+      const dsResult = await db.select().from(dataSources)
+        .where(eq(dataSources.id, input.dataSourceId))
+        .limit(1);
+      
+      const dataSource = dsResult[0];
+      if (!dataSource) {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Data source not found",
@@ -311,49 +375,49 @@ export const knowledgeRouter = router({
       }
 
       // Get AWS credentials
-      const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-      const credResult = await db.select().from(awsCreds).where(eq(awsCreds.id, kb.credentialId)).limit(1);
+      const credResult = await db.select().from(awsCredentials).where(eq(awsCredentials.id, kb.credentialId)).limit(1);
       const credential = credResult[0];
 
-      if (!credential || !kb.knowledgeBaseId || !ds.dataSourceId) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Missing required AWS resources",
-        });
-      }
-
-      try {
-        const job = await awsStartIngestionJob(
-          {
-            accessKeyId: credential.accessKeyId,
-            secretAccessKey: credential.secretAccessKey,
-            region: credential.region,
-          },
-          kb.knowledgeBaseId,
-          ds.dataSourceId
-        );
-
-        // Update last ingestion time
-        await db.update(dataSources).set({ lastIngestionAt: new Date() }).where(eq(dataSources.id, input.dataSourceId));
-
-        return { success: true, jobId: job?.ingestionJobId };
-      } catch (error: any) {
+      if (!credential) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
-          message: handleAwsError(error),
+          message: "AWS credentials not found",
         });
       }
+
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
+
+      // Start ingestion job
+      const result = await callKnowledgeBaseService(
+        'start_ingestion_job',
+        {
+          knowledgeBaseId: kb.knowledgeBaseId!,
+          dataSourceId: dataSource.dataSourceId!,
+        },
+        { accessKeyId, secretAccessKey, region: credential.region }
+      );
+
+      if (!result.success) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: result.error || "Failed to start ingestion job",
+        });
+      }
+
+      return result.data;
     }),
 
   /**
-   * Retrieve information from knowledge base
+   * Retrieve relevant documents from knowledge base
    */
   retrieve: protectedProcedure
     .input(
       z.object({
         knowledgeBaseId: z.number(),
         query: z.string().min(1),
-        numberOfResults: z.number().default(5),
+        numberOfResults: z.number().min(1).max(100).default(5),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -366,7 +430,7 @@ export const knowledgeRouter = router({
       }
 
       const kb = await getKnowledgeBaseById(input.knowledgeBaseId, ctx.user.id);
-      if (!kb || !kb.knowledgeBaseId) {
+      if (!kb) {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Knowledge base not found",
@@ -374,8 +438,7 @@ export const knowledgeRouter = router({
       }
 
       // Get AWS credentials
-      const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-      const credResult = await db.select().from(awsCreds).where(eq(awsCreds.id, kb.credentialId)).limit(1);
+      const credResult = await db.select().from(awsCredentials).where(eq(awsCredentials.id, kb.credentialId)).limit(1);
       const credential = credResult[0];
 
       if (!credential) {
@@ -385,33 +448,33 @@ export const knowledgeRouter = router({
         });
       }
 
-      try {
-        const results = await awsRetrieve(
-          {
-            accessKeyId: credential.accessKeyId,
-            secretAccessKey: credential.secretAccessKey,
-            region: credential.region,
-          },
-          {
-            knowledgeBaseId: kb.knowledgeBaseId,
-            retrievalQuery: {
-              text: input.query,
-            },
-            retrievalConfiguration: {
-              vectorSearchConfiguration: {
-                numberOfResults: input.numberOfResults,
-              },
-            },
-          }
-        );
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
 
-        return { success: true, results };
-      } catch (error: any) {
+      // Call retrieve via runtime service
+      const result = await callBedrockRuntimeService(
+        'retrieve',
+        {
+          knowledgeBaseId: kb.knowledgeBaseId!,
+          retrievalQuery: { text: input.query },
+          retrievalConfiguration: {
+            vectorSearchConfiguration: {
+              numberOfResults: input.numberOfResults,
+            }
+          }
+        },
+        { accessKeyId, secretAccessKey, region: credential.region }
+      );
+
+      if (!result.success) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
-          message: handleAwsError(error),
+          message: result.error || "Failed to retrieve documents",
         });
       }
+
+      return result.data;
     }),
 
   /**
@@ -422,7 +485,7 @@ export const knowledgeRouter = router({
       z.object({
         knowledgeBaseId: z.number(),
         query: z.string().min(1),
-        modelArn: z.string(),
+        modelArn: z.string().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -435,7 +498,7 @@ export const knowledgeRouter = router({
       }
 
       const kb = await getKnowledgeBaseById(input.knowledgeBaseId, ctx.user.id);
-      if (!kb || !kb.knowledgeBaseId) {
+      if (!kb) {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Knowledge base not found",
@@ -443,8 +506,7 @@ export const knowledgeRouter = router({
       }
 
       // Get AWS credentials
-      const { awsCredentials: awsCreds } = await import("../../drizzle/schema");
-      const credResult = await db.select().from(awsCreds).where(eq(awsCreds.id, kb.credentialId)).limit(1);
+      const credResult = await db.select().from(awsCredentials).where(eq(awsCredentials.id, kb.credentialId)).limit(1);
       const credential = credResult[0];
 
       if (!credential) {
@@ -454,33 +516,33 @@ export const knowledgeRouter = router({
         });
       }
 
-      try {
-        const response = await awsRetrieveAndGenerate(
-          {
-            accessKeyId: credential.accessKeyId,
-            secretAccessKey: credential.secretAccessKey,
-            region: credential.region,
-          },
-          {
-            input: {
-              text: input.query,
-            },
-            retrieveAndGenerateConfiguration: {
-              type: "KNOWLEDGE_BASE",
-              knowledgeBaseConfiguration: {
-                knowledgeBaseId: kb.knowledgeBaseId,
-                modelArn: input.modelArn,
-              },
-            },
-          }
-        );
+      // Decrypt credentials
+      const accessKeyId = decrypt(credential.accessKeyId);
+      const secretAccessKey = decrypt(credential.secretAccessKey);
 
-        return { success: true, response };
-      } catch (error: any) {
+      // Call retrieve_and_generate via runtime service
+      const result = await callBedrockRuntimeService(
+        'retrieve_and_generate',
+        {
+          input: { text: input.query },
+          retrieveAndGenerateConfiguration: {
+            type: 'KNOWLEDGE_BASE',
+            knowledgeBaseConfiguration: {
+              knowledgeBaseId: kb.knowledgeBaseId!,
+              modelArn: input.modelArn || 'arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-sonnet-20240229-v1:0',
+            }
+          }
+        },
+        { accessKeyId, secretAccessKey, region: credential.region }
+      );
+
+      if (!result.success) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
-          message: handleAwsError(error),
+          message: result.error || "Failed to generate response",
         });
       }
+
+      return result.data;
     }),
 });

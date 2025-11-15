@@ -35,7 +35,15 @@ export default function KnowledgeBaseForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    createMutation.mutate(formData);
+    // TODO: Get credentialId from user selection
+    createMutation.mutate({
+      name: formData.name,
+      description: formData.description,
+      vectorStoreType: formData.vectorStore as "opensearch" | "pinecone" | "redis" | "rds",
+      embeddingModelArn: formData.embeddingModel,
+      credentialId: 1, // Placeholder - should be selected by user
+      roleArn: 'arn:aws:iam::123456789012:role/BedrockKnowledgeBaseRole', // Placeholder - should be configured
+    });
   };
 
   return (

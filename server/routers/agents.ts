@@ -133,6 +133,28 @@ export const agentsRouter = router({
         });
       }
 
+      // Prepare agent (required before use)
+      const prepareResult = await callBedrockAgentService(
+        'prepare_agent',
+        { agentId: result.data.agentId },
+        { accessKeyId, secretAccessKey, region: credential.region }
+      );
+
+      if (!prepareResult.success) {
+        console.warn('Failed to prepare agent:', prepareResult.error);
+      }
+
+      // Create default alias
+      const aliasResult = await callBedrockAgentService(
+        'create_agent_alias',
+        { 
+          agentId: result.data.agentId,
+          aliasName: 'prod',
+          description: 'Production alias'
+        },
+        { accessKeyId, secretAccessKey, region: credential.region }
+      );
+
       // Save agent reference in local database
       const newAgent: InsertAgent = {
         userId: ctx.user.id,
@@ -144,7 +166,7 @@ export const agentsRouter = router({
         description: input.description,
         instructions: input.instructions,
         framework: input.framework || 'custom',
-        status: result.data.agentStatus === 'CREATING' ? 'creating' : result.data.agentStatus === 'DELETING' ? 'deleting' : result.data.agentStatus === 'FAILED' ? 'failed' : 'active',
+        status: prepareResult.success ? 'active' : 'creating',
       };
 
       const insertResult = await db.insert(agents).values(newAgent);
@@ -154,6 +176,8 @@ export const agentsRouter = router({
         id: agentId,
         ...newAgent,
         ...result.data,
+        aliasId: aliasResult.success ? aliasResult.data.agentAliasId : null,
+        prepared: prepareResult.success,
       };
     }),
 
