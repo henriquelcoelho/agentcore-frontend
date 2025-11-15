@@ -1,6 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
+import Documentation from "@/pages/Documentation";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -34,7 +35,9 @@ function Router() {
       <Route path="/mcp" component={MCPServers} />
       <Route path="/a2a" component={A2AServers} />
       <Route path={"/analytics"} component={Analytics} />
-      <Route path={"/budget-alerts"} component={BudgetAlerts} />     <Route path="/credentials" component={Credentials} />
+        <Route path="/budget-alerts" component={BudgetAlerts} />
+      <Route path="/docs" component={Documentation} />
+      <Route path="/credentials" component={Credentials} />
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>

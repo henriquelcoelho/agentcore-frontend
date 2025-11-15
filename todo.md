@@ -249,3 +249,23 @@
 - [ ] Testar fluxo completo: criar credencial → criar agente → invocar
 - [ ] Testar fluxo completo: criar KB → upload docs → RAG
 - [ ] Validar tracking de analytics em todas as operações
+
+
+## Dashboard de Administração e Engajamento
+- [x] Criar página de documentação (/docs)
+- [x] Adicionar guia de setup de credenciais AWS
+- [x] Criar exemplos de uso para cada funcionalidade
+- [x] Adicionar rota /docs ao App.tsx
+- [ ] Implementar página de histórico de conversas (/agents/:id/conversations)
+- [ ] Adicionar filtros por data e busca em conversas
+- [ ] Implementar continuação de conversas anteriores
+- [ ] Adicionar validação de credenciais AWS (teste de conexão)
+- [ ] Implementar chamada STS GetCallerIdentity via Python
+- [ ] Criar Dashboard de administração completo
+- [ ] Adicionar métricas de engajamento (agentes criados, uso diário, etc)
+- [ ] Implementar análise de NPS consolidado
+- [ ] Criar visualização de históricos de conversas agregados
+- [ ] Implementar sistema de gamificação
+- [ ] Adicionar badges e conquistas
+- [ ] Criar ranking de agentes mais usados
+- [ ] Implementar sugestões personalizadas de criação de agentes
