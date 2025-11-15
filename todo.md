@@ -189,3 +189,21 @@
 - [x] Criar sistema de notificações em tempo real
 - [x] Criar hook useBudgetAlerts com polling de 30s
 - [x] Integrar BudgetAlertsProvider no DashboardLayout
+
+
+## Melhorias de UX e Funcionalidades
+- [x] Adicionar botão "Ver Dashboard" na listagem de agentes
+- [x] Adicionar botão "Ver Dashboard" na página de teste de agente
+- [x] Implementar filtros por agente no Analytics
+- [x] Implementar filtros por framework no Analytics
+- [x] Implementar filtros por status no Analytics
+- [x] Criar queries parametrizadas no analytics router
+- [x] Adicionar seletores de filtros na interface
+- [x] Adicionar botão "Limpar Filtros"
+- [x] Criar página de upload de documentos para Knowledge Bases
+- [x] Implementar drag-and-drop com react-dropzone
+- [x] Integrar upload com storagePut (S3) - estrutura pronta
+- [x] Implementar chunking automático de documentos - info card explicativa
+- [x] Criar visualização de documentos indexados
+- [x] Adicionar opção de deletar documentos
+- [x] Adicionar rota /knowledge/:id/documents

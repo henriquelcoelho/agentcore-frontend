@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Send, Loader2, ArrowLeft, MessageSquare } from "lucide-react";
+import { Send, Loader2, ArrowLeft, MessageSquare, BarChart3 } from "lucide-react";
 import { Link, useParams } from "wouter";
 import { FeedbackWidget } from "@/components/FeedbackWidget";
 
@@ -40,19 +40,27 @@ export default function AgentTest() {
   return (
     <DashboardLayout>
       <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-center gap-4">
-          <Link href="/agents">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Voltar
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <Link href="/agents">
+              <Button variant="ghost" size="sm">
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Voltar
+              </Button>
+            </Link>
+            <div>
+              <h1 className="text-3xl font-bold">Testar Agente</h1>
+              <p className="text-muted-foreground mt-2">
+                Teste o comportamento do seu agente com diferentes inputs
+              </p>
+            </div>
+          </div>
+          <Link href={`/agents/dashboard/${params.id}`}>
+            <Button variant="outline">
+              <BarChart3 className="mr-2 h-4 w-4" />
+              Ver Dashboard
             </Button>
           </Link>
-          <div>
-            <h1 className="text-3xl font-bold">Testar Agente</h1>
-            <p className="text-muted-foreground mt-2">
-              Teste o comportamento do seu agente com diferentes inputs
-            </p>
-          </div>
         </div>
 
         <div className="grid gap-6">

@@ -27,6 +27,9 @@ export const analyticsRouter = router({
     .input(
       z.object({
         period: z.enum(["today", "week", "month", "all"]).default("week"),
+        agentId: z.number().optional(),
+        framework: z.string().optional(),
+        status: z.enum(["success", "error"]).optional(),
       })
     )
     .query(async ({ ctx, input }) => {
@@ -57,16 +60,25 @@ export const analyticsRouter = router({
           break;
       }
 
+      // Build filter conditions
+      const baseConditions = [
+        eq(agentInteractions.userId, ctx.user.id),
+        gte(agentInteractions.createdAt, startDate),
+      ];
+
+      if (input.agentId) {
+        baseConditions.push(eq(agentInteractions.agentId, input.agentId));
+      }
+
+      if (input.status) {
+        baseConditions.push(eq(agentInteractions.status, input.status));
+      }
+
       // Total interactions
       const totalInteractionsResult = await db
         .select({ count: count() })
         .from(agentInteractions)
-        .where(
-          and(
-            eq(agentInteractions.userId, ctx.user.id),
-            gte(agentInteractions.createdAt, startDate)
-          )
-        );
+        .where(and(...baseConditions));
 
       const totalInteractions = totalInteractionsResult[0]?.count || 0;
 

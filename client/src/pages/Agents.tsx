@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { trpc } from "@/lib/trpc";
-import { Plus, Bot, Play, Trash2, Edit, Loader2, Clock, CheckCircle2, XCircle } from "lucide-react";
+import { Plus, Bot, Play, Trash2, Edit, Loader2, Clock, CheckCircle2, XCircle, BarChart3 } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 
@@ -111,16 +111,21 @@ export default function Agents() {
                       </div>
                     )}
                     <div className="flex gap-2 pt-2">
-                      <Link href={`/agents/${agent.id}`} className="flex-1">
+                      <Link href={`/agents/dashboard/${agent.id}`} className="flex-1">
                         <Button variant="outline" size="sm" className="w-full">
-                          <Edit className="mr-2 h-3 w-3" />
-                          Editar
+                          <BarChart3 className="mr-2 h-3 w-3" />
+                          Dashboard
                         </Button>
                       </Link>
-                      <Link href={`/agents/${agent.id}/test`} className="flex-1">
+                      <Link href={`/agents/test/${agent.id}`} className="flex-1">
                         <Button variant="default" size="sm" className="w-full">
                           <Play className="mr-2 h-3 w-3" />
                           Testar
+                        </Button>
+                      </Link>
+                      <Link href={`/agents/${agent.id}`}>
+                        <Button variant="ghost" size="sm">
+                          <Edit className="h-3 w-3" />
                         </Button>
                       </Link>
                       <Button

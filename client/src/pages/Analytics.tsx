@@ -11,8 +11,17 @@ import { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
 
 export default function Analytics() {
   const [period, setPeriod] = useState<"today" | "week" | "month" | "all">("week");
+  const [agentId, setAgentId] = useState<number | undefined>(undefined);
+  const [framework, setFramework] = useState<string | undefined>(undefined);
+  const [status, setStatus] = useState<"success" | "error" | undefined>(undefined);
   
-  const { data: dashboard, isLoading } = trpc.analytics.getDashboard.useQuery({ period });
+  const { data: agents } = trpc.agents.list.useQuery();
+  const { data: dashboard, isLoading } = trpc.analytics.getDashboard.useQuery({ 
+    period, 
+    agentId,
+    framework,
+    status 
+  });
   const { data: costsByAgent } = trpc.analytics.getCostsByAgent.useQuery({ period });
   const { data: costTrends } = trpc.analytics.getCostTrends.useQuery({ days: 30 });
   const { data: latencyTrends } = trpc.analytics.getLatencyTrends.useQuery({ days: 30 });
@@ -65,8 +74,13 @@ export default function Analytics() {
               <Download className="mr-2 h-4 w-4" />
               {exportMutation.isFetching ? "Exportando..." : "Exportar CSV"}
             </Button>
-            <Select value={period} onValueChange={(v) => setPeriod(v as any)}>
-              <SelectTrigger className="w-[180px]">
+          </div>
+        </div>
+
+        {/* Filtros */}
+        <div className="flex gap-3 flex-wrap">
+          <Select value={period} onValueChange={(v) => setPeriod(v as any)}>
+            <SelectTrigger className="w-[180px]">
               <SelectValue placeholder="Período" />
             </SelectTrigger>
             <SelectContent>
@@ -75,8 +89,55 @@ export default function Analytics() {
               <SelectItem value="month">Último Mês</SelectItem>
               <SelectItem value="all">Todo Período</SelectItem>
             </SelectContent>
-            </Select>
-          </div>
+          </Select>
+
+          <Select value={agentId?.toString() || "all"} onValueChange={(v) => setAgentId(v === "all" ? undefined : parseInt(v))}>
+            <SelectTrigger className="w-[200px]">
+              <SelectValue placeholder="Todos os Agentes" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os Agentes</SelectItem>
+              {agents?.map((agent) => (
+                <SelectItem key={agent.id} value={agent.id.toString()}>
+                  {agent.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={framework || "all"} onValueChange={(v) => setFramework(v === "all" ? undefined : v)}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Todos Frameworks" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos Frameworks</SelectItem>
+              <SelectItem value="langgraph">LangGraph</SelectItem>
+              <SelectItem value="crewai">CrewAI</SelectItem>
+              <SelectItem value="strands">Strands</SelectItem>
+              <SelectItem value="custom">Custom</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={status || "all"} onValueChange={(v) => setStatus(v === "all" ? undefined : v as any)}>
+            <SelectTrigger className="w-[150px]">
+              <SelectValue placeholder="Todos Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos Status</SelectItem>
+              <SelectItem value="success">Sucesso</SelectItem>
+              <SelectItem value="error">Erro</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {(agentId || framework || status) && (
+            <Button variant="ghost" size="sm" onClick={() => {
+              setAgentId(undefined);
+              setFramework(undefined);
+              setStatus(undefined);
+            }}>
+              Limpar Filtros
+            </Button>
+          )}
         </div>
 
         {/* Metrics Cards */}

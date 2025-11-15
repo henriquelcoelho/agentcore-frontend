@@ -12,6 +12,7 @@ import Analytics from "@/pages/Analytics";
 import BudgetAlerts from "@/pages/BudgetAlerts";
 import AgentDashboard from "@/pages/AgentDashboard";
 import KnowledgeBases from "./pages/KnowledgeBases";
+import KnowledgeDocuments from "./pages/KnowledgeDocuments";
 import KnowledgeBaseForm from "./pages/KnowledgeBaseForm";
 import MCPServers from "./pages/MCPServers";
 import A2AServers from "./pages/A2AServers";
@@ -27,6 +28,7 @@ function Router() {
       <Route path="/agents/test/:id" component={AgentTest} />
       <Route path="/agents/dashboard/:id" component={AgentDashboard} />
       <Route path="/knowledge" component={KnowledgeBases} />
+      <Route path="/knowledge/:id/documents" component={KnowledgeDocuments} />
       <Route path="/knowledge/new" component={KnowledgeBaseForm} />
       <Route path="/knowledge/:id" component={KnowledgeBaseForm} />
       <Route path="/mcp" component={MCPServers} />
