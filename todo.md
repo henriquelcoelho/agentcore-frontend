@@ -291,3 +291,11 @@
 - [ ] Testar todas as páginas do frontend
 - [ ] Adicionar tratamento de erros em todas as operações
 - [ ] Criar logs detalhados para debugging
+
+
+## Repositório GitHub
+- [x] Criar README.md completo
+- [ ] Inicializar repositório Git
+- [ ] Fazer commit inicial
+- [ ] Criar repositório no GitHub
+- [ ] Fazer push para GitHub
